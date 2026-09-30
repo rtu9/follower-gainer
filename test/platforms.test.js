@@ -54,7 +54,12 @@ test("Instagram adapter creates and publishes an image container", async () => {
 
   const result = await adapter.publish({
     text: "caption",
-    media: [{ url: "https://cdn.example.test/photo.jpg" }]
+    media: [
+      {
+        url: "https://cdn.example.test/photo.jpg",
+        altText: "Accessible description"
+      }
+    ]
   });
 
   assert.equal(result.platformPostId, "ig-123");
@@ -62,7 +67,12 @@ test("Instagram adapter creates and publishes an image container", async () => {
     calls[0].url,
     "https://graph.example.test/v-test/acct-1/media"
   );
-  assert.match(calls[0].options.body, /image_url=/);
+
+  const createBody = new URLSearchParams(calls[0].options.body);
+  assert.equal(createBody.get("image_url"), "https://cdn.example.test/photo.jpg");
+  assert.equal(createBody.get("caption"), "caption");
+  assert.equal(createBody.get("alt_text"), "Accessible description");
+
   assert.equal(
     calls[1].url,
     "https://graph.example.test/v-test/acct-1/media_publish"
