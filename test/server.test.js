@@ -5,7 +5,7 @@ import { PublishStore } from "../src/store.js";
 
 async function withServer(run) {
   const store = new PublishStore(":memory:");
-  const worker = { processOne: async () => false };
+  const worker = { kick: async () => false };
   const config = {
     publishMode: "dry-run",
     enabledPlatforms: ["x", "instagram"],
@@ -25,10 +25,11 @@ async function withServer(run) {
   }
 }
 
-test("health endpoint is public", async () => {
+test("health endpoint is public and disables content sniffing", async () => {
   await withServer(async ({ base }) => {
     const response = await fetch(base + "/healthz");
     assert.equal(response.status, 200);
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
     assert.deepEqual(await response.json(), { status: "ok" });
   });
 });
