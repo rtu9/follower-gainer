@@ -1,0 +1,163 @@
+import { timingSafeEqual } from "node:crypto";
+import { createServer } from "node:http";
+import { validatePost, ValidationError } from "./post.js";
+import { IdempotencyConflictError } from "./store.js";
+
+const MAX_BODY_BYTES = 256 * 1024;
+
+function json(res, status, body, headers = {}) {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "content-length": Buffer.byteLength(payload),
+    "cache-control": "no-store",
+    ...headers
+  });
+  res.end(payload);
+}
+
+function authorized(req, apiKey) {
+  if (!apiKey) return true;
+
+  const header = req.headers.authorization || "";
+  if (!header.startsWith("Bearer ")) return false;
+
+  const candidate = Buffer.from(header.slice(7));
+  const expected = Buffer.from(apiKey);
+  return candidate.length === expected.length && timingSafeEqual(candidate, expected);
+}
+
+async function readJson(req) {
+  const chunks = [];
+  let size = 0;
+
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) {
+      const error = new Error("Request body is too large");
+      error.status = 413;
+      throw error;
+    }
+    chunks.push(chunk);
+  }
+
+  if (chunks.length === 0) return {};
+
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    const error = new Error("Request body must be valid JSON");
+    error.status = 400;
+    throw error;
+  }
+}
+
+function publicJob(job) {
+  return {
+    id: job.id,
+    status: job.status,
+    platform: job.post.platform,
+    scheduledAt: job.post.scheduledAt,
+    attemptCount: job.attemptCount,
+    result: job.result,
+    error: job.status === "failed" ? job.lastError : null,
+    createdAt: new Date(job.createdAtMs).toISOString(),
+    updatedAt: new Date(job.updatedAtMs).toISOString()
+  };
+}
+
+export function createHttpServer({ config, store, worker }) {
+  return createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url || "/", "http://localhost");
+
+      if (req.method === "GET" && url.pathname === "/healthz") {
+        return json(res, 200, { status: "ok" });
+      }
+
+      if (req.method === "GET" && url.pathname === "/readyz") {
+        const ready = store.ping();
+        return json(res, ready ? 200 : 503, {
+          status: ready ? "ready" : "not_ready",
+          mode: config.publishMode
+        });
+      }
+
+      if (!authorized(req, config.serviceApiKey)) {
+        return json(res, 401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/posts") {
+        const idempotencyKey = req.headers["idempotency-key"];
+        if (
+          typeof idempotencyKey !== "string" ||
+          idempotencyKey.length < 8 ||
+          idempotencyKey.length > 128
+        ) {
+          return json(res, 400, {
+            error: "invalid_idempotency_key",
+            message: "Idempotency-Key must be between 8 and 128 characters"
+          });
+        }
+
+        const body = await readJson(req);
+        const post = validatePost(body);
+
+        if (!config.enabledPlatforms.includes(post.platform)) {
+          return json(res, 422, {
+            error: "platform_disabled",
+            message: "The requested platform is not enabled"
+          });
+        }
+
+        const { job, created } = store.enqueue(idempotencyKey, post);
+
+        if (Date.parse(post.scheduledAt) <= Date.now() + 1000) {
+          queueMicrotask(() => worker.processOne().catch(() => {}));
+        }
+
+        return json(res, created ? 202 : 200, publicJob(job), {
+          location: "/v1/posts/" + job.id
+        });
+      }
+
+      const match =
+        req.method === "GET" &&
+        url.pathname.match(/^\/v1\/posts\/([0-9a-f-]+)$/i);
+
+      if (match) {
+        const job = store.getById(match[1]);
+        if (!job) return json(res, 404, { error: "not_found" });
+        return json(res, 200, publicJob(job));
+      }
+
+      return json(res, 404, { error: "not_found" });
+    } catch (error) {
+      if (error instanceof ValidationError) {
+        return json(res, 422, {
+          error: "invalid_post",
+          message: error.message
+        });
+      }
+
+      if (error instanceof IdempotencyConflictError) {
+        return json(res, 409, {
+          error: "idempotency_conflict",
+          message: error.message
+        });
+      }
+
+      if (error && Number.isInteger(error.status)) {
+        return json(res, error.status, {
+          error: "bad_request",
+          message: error.message
+        });
+      }
+
+      console.error("request_failed", {
+        message: error && error.message ? error.message : "unknown"
+      });
+      return json(res, 500, { error: "internal_error" });
+    }
+  });
+}
