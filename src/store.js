@@ -79,7 +79,8 @@ export class PublishStore {
     }
 
     const id = randomUUID();
-    const scheduledAt = Date.parse(post.scheduledAt);
+    const requestedAt = post.scheduledAt === null ? now : Date.parse(post.scheduledAt);
+    const scheduledAt = Math.max(requestedAt, now);
 
     this.db.prepare(`
       INSERT INTO publish_jobs (
