@@ -57,7 +57,7 @@ function publicJob(job) {
     id: job.id,
     status: job.status,
     platform: job.post.platform,
-    scheduledAt: job.post.scheduledAt,
+    scheduledAt: new Date(job.scheduledAtMs).toISOString(),
     attemptCount: job.attemptCount,
     result: job.result,
     error: job.status === "failed" ? job.lastError : null,
@@ -112,7 +112,7 @@ export function createHttpServer({ config, store, worker }) {
 
         const { job, created } = store.enqueue(idempotencyKey, post);
 
-        if (Date.parse(post.scheduledAt) <= Date.now() + 1000) {
+        if (job.scheduledAtMs <= Date.now() + 1000) {
           queueMicrotask(() => worker.processOne().catch(() => {}));
         }
 
