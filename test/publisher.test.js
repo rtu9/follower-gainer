@@ -53,7 +53,7 @@ test("retriable upstream failures are queued again", async () => {
         "x",
         {
           publish: async () => {
-            throw new UpstreamError("temporary", { status: 503, retriable: true });
+            throw new UpstreamError("temporary", { status: 429, retriable: true });
           }
         }
       ]
@@ -86,7 +86,7 @@ test("non-retriable failures become terminal", async () => {
         "x",
         {
           publish: async () => {
-            throw new UpstreamError("bad request", { status: 400, retriable: false });
+            throw new UpstreamError("ambiguous failure", { status: 503, retriable: false });
           }
         }
       ]
@@ -102,6 +102,54 @@ test("non-retriable failures become terminal", async () => {
 
     await worker.processOne(Date.parse(job.post.scheduledAt));
     assert.equal(store.getById(job.id).status, "failed");
+  } finally {
+    store.close();
+  }
+});
+
+test("kick prevents concurrent publish operations", async () => {
+  const store = new PublishStore(":memory:");
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+
+  try {
+    store.enqueue("request-123", post(), 1000);
+    store.enqueue("request-456", post(), 1000);
+
+    let calls = 0;
+    const adapters = new Map([
+      [
+        "x",
+        {
+          publish: async () => {
+            calls += 1;
+            if (calls === 1) await gate;
+            return { platform: "x", platformPostId: String(calls) };
+          }
+        }
+      ]
+    ]);
+
+    const worker = new PublisherWorker({
+      store,
+      adapters,
+      maxAttempts: 3,
+      retryBaseDelayMs: 100,
+      logger: silentLogger
+    });
+
+    const first = worker.kick(Date.parse(post().scheduledAt));
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.equal(await worker.kick(Date.parse(post().scheduledAt)), false);
+    assert.equal(calls, 1);
+
+    release();
+    assert.equal(await first, true);
+    assert.equal(await worker.kick(Date.parse(post().scheduledAt)), true);
+    assert.equal(calls, 2);
   } finally {
     store.close();
   }
