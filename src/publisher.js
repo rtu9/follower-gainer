@@ -62,21 +62,26 @@ export class PublisherWorker {
     return true;
   }
 
+  async kick(now = Date.now()) {
+    if (this.running) return false;
+    this.running = true;
+
+    try {
+      return await this.processOne(now);
+    } finally {
+      this.running = false;
+    }
+  }
+
   start(intervalMs) {
     if (this.timer) return;
 
     this.timer = setInterval(() => {
-      if (this.running) return;
-      this.running = true;
-      this.processOne()
-        .catch((error) => {
-          this.logger.error?.("worker_tick_failed", {
-            message: error && error.message ? error.message : "unknown"
-          });
-        })
-        .finally(() => {
-          this.running = false;
+      this.kick().catch((error) => {
+        this.logger.error?.("worker_tick_failed", {
+          message: error && error.message ? error.message : "unknown"
         });
+      });
     }, intervalMs);
 
     this.timer.unref();
