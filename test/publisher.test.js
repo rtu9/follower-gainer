@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { UpstreamError } from "../src/http-client.js";
+import { PublisherWorker } from "../src/publisher.js";
+import { PublishStore } from "../src/store.js";
+
+const silentLogger = {
+  info() {},
+  warn() {},
+  error() {}
+};
+
+function post() {
+  return {
+    platform: "x",
+    text: "hello",
+    media: [],
+    scheduledAt: "2026-09-30T00:00:00.000Z"
+  };
+}
+
+test("worker publishes a queued job", async () => {
+  const store = new PublishStore(":memory:");
+  try {
+    const { job } = store.enqueue("request-123", post(), 1000);
+    const adapters = new Map([
+      ["x", { publish: async () => ({ platform: "x", platformPostId: "42" }) }]
+    ]);
+
+    const worker = new PublisherWorker({
+      store,
+      adapters,
+      maxAttempts: 3,
+      retryBaseDelayMs: 100,
+      logger: silentLogger
+    });
+
+    const processed = await worker.processOne(Date.parse(job.post.scheduledAt));
+    assert.equal(processed, true);
+    assert.equal(store.getById(job.id).status, "published");
+    assert.equal(store.getById(job.id).result.platformPostId, "42");
+  } finally {
+    store.close();
+  }
+});
+
+test("retriable upstream failures are queued again", async () => {
+  const store = new PublishStore(":memory:");
+  try {
+    const { job } = store.enqueue("request-123", post(), 1000);
+    const adapters = new Map([
+      [
+        "x",
+        {
+          publish: async () => {
+            throw new UpstreamError("temporary", { status: 503, retriable: true });
+          }
+        }
+      ]
+    ]);
+
+    const worker = new PublisherWorker({
+      store,
+      adapters,
+      maxAttempts: 3,
+      retryBaseDelayMs: 100,
+      logger: silentLogger
+    });
+
+    await worker.processOne(Date.parse(job.post.scheduledAt));
+    const retry = store.getById(job.id);
+    assert.equal(retry.status, "queued");
+    assert.equal(retry.attemptCount, 1);
+    assert.equal(retry.lastError, "temporary");
+  } finally {
+    store.close();
+  }
+});
+
+test("non-retriable failures become terminal", async () => {
+  const store = new PublishStore(":memory:");
+  try {
+    const { job } = store.enqueue("request-123", post(), 1000);
+    const adapters = new Map([
+      [
+        "x",
+        {
+          publish: async () => {
+            throw new UpstreamError("bad request", { status: 400, retriable: false });
+          }
+        }
+      ]
+    ]);
+
+    const worker = new PublisherWorker({
+      store,
+      adapters,
+      maxAttempts: 3,
+      retryBaseDelayMs: 100,
+      logger: silentLogger
+    });
+
+    await worker.processOne(Date.parse(job.post.scheduledAt));
+    assert.equal(store.getById(job.id).status, "failed");
+  } finally {
+    store.close();
+  }
+});
