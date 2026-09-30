@@ -51,16 +51,17 @@ export function validatePost(input, now = Date.now()) {
     throw new ValidationError("A post needs text or media");
   }
 
-  let scheduledAtMs = now;
+  let scheduledAt = null;
   if (input.scheduledAt !== undefined) {
     if (typeof input.scheduledAt !== "string") {
       throw new ValidationError("scheduledAt must be an ISO-8601 string");
     }
-    scheduledAtMs = Date.parse(input.scheduledAt);
+    const scheduledAtMs = Date.parse(input.scheduledAt);
     if (!Number.isFinite(scheduledAtMs)) throw new ValidationError("scheduledAt is invalid");
     if (scheduledAtMs > now + MAX_SCHEDULE_AHEAD_MS) {
       throw new ValidationError("scheduledAt cannot be more than 365 days ahead");
     }
+    scheduledAt = new Date(scheduledAtMs).toISOString();
   }
 
   if (platform === "x") {
@@ -86,6 +87,6 @@ export function validatePost(input, now = Date.now()) {
     platform,
     text,
     media,
-    scheduledAt: new Date(Math.max(scheduledAtMs, now)).toISOString()
+    scheduledAt
   });
 }
