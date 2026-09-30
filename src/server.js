@@ -11,6 +11,7 @@ function json(res, status, body, headers = {}) {
     "content-type": "application/json; charset=utf-8",
     "content-length": Buffer.byteLength(payload),
     "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
     ...headers
   });
   res.end(payload);
@@ -113,7 +114,7 @@ export function createHttpServer({ config, store, worker }) {
         const { job, created } = store.enqueue(idempotencyKey, post);
 
         if (job.scheduledAtMs <= Date.now() + 1000) {
-          queueMicrotask(() => worker.processOne().catch(() => {}));
+          queueMicrotask(() => worker.kick().catch(() => {}));
         }
 
         return json(res, created ? 202 : 200, publicJob(job), {
