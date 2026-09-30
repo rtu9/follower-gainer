@@ -7,7 +7,11 @@ export class UpstreamError extends Error {
   }
 }
 
-export async function requestJson(url, options, { timeoutMs, fetchImpl = fetch }) {
+export async function requestJson(
+  url,
+  options,
+  { timeoutMs, fetchImpl = fetch, retrySafe = false }
+) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -25,19 +29,28 @@ export async function requestJson(url, options, { timeoutMs, fetchImpl = fetch }
     }
 
     if (!response.ok) {
+      const retriable =
+        response.status === 429 || (retrySafe && response.status >= 500);
+
       throw new UpstreamError("Social platform returned HTTP " + response.status, {
         status: response.status,
-        retriable: response.status === 429 || response.status >= 500
+        retriable
       });
     }
 
     return data;
   } catch (error) {
     if (error instanceof UpstreamError) throw error;
+
     if (error && error.name === "AbortError") {
-      throw new UpstreamError("Social platform request timed out", { retriable: true });
+      throw new UpstreamError("Social platform request timed out", {
+        retriable: retrySafe
+      });
     }
-    throw new UpstreamError("Social platform request failed", { retriable: true });
+
+    throw new UpstreamError("Social platform request failed", {
+      retriable: retrySafe
+    });
   } finally {
     clearTimeout(timer);
   }
