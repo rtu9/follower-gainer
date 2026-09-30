@@ -4,12 +4,24 @@ import { ValidationError, validatePost } from "../src/post.js";
 
 const NOW = Date.parse("2026-09-30T00:00:00.000Z");
 
-test("accepts a normal X text post", () => {
+test("accepts a normal X text post without injecting a timestamp", () => {
   const post = validatePost({ platform: "x", text: "hello" }, NOW);
   assert.equal(post.platform, "x");
   assert.equal(post.text, "hello");
   assert.deepEqual(post.media, []);
-  assert.equal(post.scheduledAt, "2026-09-30T00:00:00.000Z");
+  assert.equal(post.scheduledAt, null);
+});
+
+test("normalizes an explicit schedule", () => {
+  const post = validatePost(
+    {
+      platform: "x",
+      text: "later",
+      scheduledAt: "2026-10-01T12:00:00Z"
+    },
+    NOW
+  );
+  assert.equal(post.scheduledAt, "2026-10-01T12:00:00.000Z");
 });
 
 test("rejects X text over the supported service limit", () => {
