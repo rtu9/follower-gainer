@@ -12,7 +12,9 @@ export function createInstagramAdapter(config, fetchImpl = fetch) {
     async publish(post) {
       const media = post.media[0];
       const createBody = new URLSearchParams({ image_url: media.url });
+
       if (post.text) createBody.set("caption", post.text);
+      if (media.altText) createBody.set("alt_text", media.altText);
 
       const container = await requestJson(
         root + "/media",
