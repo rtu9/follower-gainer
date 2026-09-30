@@ -11,20 +11,23 @@ This repository intentionally excludes YouTube, TikTok, short-form-video generat
 | X/Twitter | Yes | Not yet | Yes |
 | Instagram | Caption + one image | Yes | Yes |
 
-X media upload is intentionally rejected until its upload flow is implemented and tested. Instagram currently supports one remotely accessible HTTPS image per post. The adapter design is intentionally small so additional normal social networks can be added without changing the queue or API.
+X media upload is intentionally rejected until its upload flow is implemented and tested. Instagram currently supports one remotely accessible HTTPS image per post, and supplied image alt text is forwarded to the publishing API. The adapter design is intentionally small so additional normal social networks can be added without changing the queue or API.
 
 ## Safety and reliability baseline
 
 - dry-run mode is the default;
-- live mode refuses to start without the required platform credentials;
-- live mode requires an API bearer key;
+- live mode refuses to start without required platform credentials;
+- live mode requires a service API bearer key of at least 32 characters;
+- live mode refuses ephemeral in-memory SQLite storage;
 - every publish request requires an idempotency key;
-- jobs are persisted in SQLite before publication;
+- jobs are persisted before publication;
 - scheduled jobs survive process restarts;
 - interrupted in-flight jobs are recovered;
-- retryable platform failures use bounded exponential backoff;
+- rate-limit responses can retry with bounded exponential backoff;
+- ambiguous write failures such as network timeouts and generic server errors are not blindly retried, reducing duplicate-post risk on platforms without a documented write-idempotency key;
+- immediate publish triggers are serialized so request bursts do not create unbounded concurrent platform writes;
 - credentials are supplied only through environment variables;
-- platform errors are deliberately sanitized before persistence/logging;
+- platform errors are sanitized before persistence/logging;
 - CI uses pinned GitHub Action commit SHAs and read-only repository permissions.
 
 ## Run locally
@@ -56,7 +59,7 @@ GET /healthz
 GET /readyz
 ```
 
-Publishing and job-status endpoints require `Authorization: Bearer <SERVICE_API_KEY>` when an API key is configured, which is mandatory in live mode.
+Publishing and job-status endpoints require `Authorization: Bearer <SERVICE_API_KEY>` when an API key is configured. A service API key is mandatory in live mode.
 
 Create an immediate X text post:
 
@@ -100,7 +103,7 @@ For X live mode, provide a user-context access token that is allowed to create p
 
 ```text
 PUBLISH_MODE=live
-SERVICE_API_KEY=...
+SERVICE_API_KEY=<32+ random characters>
 X_USER_ACCESS_TOKEN=...
 ```
 
@@ -108,10 +111,10 @@ For Instagram live mode, provide the account id, access token, and an explicit G
 
 ```text
 PUBLISH_MODE=live
-SERVICE_API_KEY=...
+SERVICE_API_KEY=<32+ random characters>
 INSTAGRAM_ACCESS_TOKEN=...
 INSTAGRAM_ACCOUNT_ID=...
-META_GRAPH_VERSION=...
+META_GRAPH_VERSION=v25.0
 ```
 
 The Graph API version is intentionally not hard-coded so an expired/stale platform version cannot silently remain in production.
@@ -128,14 +131,16 @@ docker run --rm -p 3000:3000 \
   follower-gainer
 ```
 
-In production, mount durable storage at `/app/data` or set `SQLITE_PATH` to another persistent location.
+The image runs as a non-root user and includes a readiness-based Docker health check. In production, mount durable storage at `/app/data` or set `SQLITE_PATH` to another persistent location.
 
 ### SQLite deployment constraint
 
 The current queue is designed for a **single service replica** using one local SQLite database. Do not run multiple independent replicas against separate database files and expect global idempotency or scheduling guarantees. A future multi-replica deployment should replace the store with a shared transactional database/queue before horizontal scaling.
 
-## CI
+## CI and production boundary
 
-GitHub Actions validates syntax, behavioral tests, and the production container build on pushes and pull requests. Tests use dry-run/fake platform clients and therefore never need social-platform secrets.
+GitHub Actions validates syntax, behavioral tests, the production container build, container startup/readiness, and an end-to-end dry-run publish through the real HTTP API and worker. Tests never need social-platform secrets and never create real social posts.
+
+CI cannot prove that a particular production X or Instagram account has valid credentials, permissions, quota, account eligibility, or currently supported platform configuration. The first live deployment should therefore perform a controlled credentialed smoke post on the intended accounts and confirm the result before enabling automated scheduling at volume. Do not put those credentials into the repository to perform that check.
 
 See [SECURITY.md](SECURITY.md) for credential and data-handling guidance.
