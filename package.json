@@ -1,0 +1,16 @@
+{
+  "name": "follower-gainer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Production-oriented publisher for normal social-media posts",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "check": "node scripts/check.mjs",
+    "test": "node --test --test-reporter=spec",
+    "validate": "npm run check && npm test"
+  }
+}
