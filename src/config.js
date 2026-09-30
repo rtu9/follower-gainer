@@ -70,13 +70,26 @@ export function loadConfig(env = process.env) {
 
   if (publishMode === "live") {
     config.serviceApiKey = required(env, "SERVICE_API_KEY");
+    if (config.serviceApiKey.length < 32) {
+      throw new ConfigError("SERVICE_API_KEY must be at least 32 characters in live mode");
+    }
+
+    if (config.sqlitePath === ":memory:") {
+      throw new ConfigError("SQLITE_PATH cannot be :memory: in live mode");
+    }
+
     if (enabledPlatforms.includes("x")) {
       config.x.accessToken = required(env, "X_USER_ACCESS_TOKEN");
     }
+
     if (enabledPlatforms.includes("instagram")) {
       config.instagram.accessToken = required(env, "INSTAGRAM_ACCESS_TOKEN");
       config.instagram.accountId = required(env, "INSTAGRAM_ACCOUNT_ID");
       config.instagram.graphVersion = required(env, "META_GRAPH_VERSION");
+
+      if (!/^v\d+\.\d+$/.test(config.instagram.graphVersion)) {
+        throw new ConfigError("META_GRAPH_VERSION must look like v25.0");
+      }
     }
   }
 
