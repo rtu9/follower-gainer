@@ -5,7 +5,7 @@
     "dev": "next dev", "build": "next build", "preview": "next dev", "deploy:azure": "node --experimental-strip-types scripts/deploy.ts",
     "check": "biome lint ./src ./functions/src ./test ./scripts",
     "format": "biome check --write .",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.core.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.tests.json",
     "test": "node --experimental-strip-types --test test/*.test.ts",
     "build:functions": "npm --prefix functions run build",
     "validate": "npm run check && npm run typecheck && npm test && npm run build && npm run build:functions"
