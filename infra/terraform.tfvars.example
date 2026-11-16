@@ -1,0 +1,5 @@
+resource_group_name = "rg-follower-gainer"
+location            = "eastus2"
+name_prefix         = "follower-gainer"
+create_scheduler    = true
+run_schedule        = "0 0 */6 * * *"

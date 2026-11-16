@@ -1,146 +1,63 @@
-# Follower Gainer
+# Follower Gainer — stateless Azure edition
 
-A production-oriented publisher for **normal social-media posts**: text and feed-style media posts for networks such as X/Twitter and Instagram.
+A TypeScript/React social publishing experiment. Next.js static export runs on **Azure Static Web Apps Free**, and a **separate Azure Functions** app offers a protected manual endpoint and an optional UTC timer. There is no application database, Redis, queue, VPS, or persistent history.
 
-This repository intentionally excludes YouTube, TikTok, short-form-video generation, and creator-platform content-generation workflows.
+## What works
 
-## Current platform support
+- Discover content from all configured feeds, across all available regions with **no regional exclusion**. The default example is the global Hacker News Algolia JSON endpoint. This **does not** mean complete coverage of every country or social platform; add authorized feeds to expand coverage.
+- Normalize, deduplicate *within an execution*, filter by age (default 168 hours), rank by engagement.
+- Post source-linked summaries using authorized APIs on X (text), LinkedIn (text), and Instagram (one remotely accessible HTTPS image + caption).
+- Configure multiple accounts and API tokens as Azure Function App environment variables, never in the static dashboard.
+- Optional provider-agnostic LiteLLM-compatible chat/completions endpoint for review, rewrite, and discard. LLM 429/error falls back to unmodified source-linked text. AI prompts cannot be guaranteed to be enforced during fallback.
+- Rate-aware bounded GET retries; stop writes on publishing 429 and do not automatically repeat ambiguous write failures.
+- Per-account/per-run caps, minimum spacing, dry-run by default.
+- A typed VideoProvider interface for future video integrations; LiteLLM text routing alone does not generate videos.
+- Native TypeScript tests, Next.js build, Azure Functions TypeScript build, Terraform and GitHub Actions. Source links are retained even after optional LLM rewriting.
 
-| Platform | Text | Image | Scheduling |
-| --- | --- | --- | --- |
-| X/Twitter | Yes | Not yet | Yes |
-| Instagram | Caption + one image | Yes | Yes |
+## Local validation
 
-X media upload is intentionally rejected until its upload flow is implemented and tested. Instagram currently supports one remotely accessible HTTPS image per post, and supplied image alt text is forwarded to the publishing API. The adapter design is intentionally small so additional normal social networks can be added without changing the queue or API.
+Install Node.js 22+ and npm. Run:
 
-## Safety and reliability baseline
+1. npm install
+2. npm install --prefix functions
+3. npm run validate
+4. npm run dev (static Next.js UI)
 
-- dry-run mode is the default;
-- live mode refuses to start without required platform credentials;
-- live mode requires a service API bearer key of at least 32 characters;
-- live mode refuses ephemeral in-memory SQLite storage;
-- every publish request requires an idempotency key;
-- jobs are persisted before publication;
-- scheduled jobs survive process restarts;
-- interrupted in-flight jobs are recovered;
-- rate-limit responses can retry with bounded exponential backoff;
-- ambiguous write failures such as network timeouts and generic server errors are not blindly retried, reducing duplicate-post risk on platforms without a documented write-idempotency key;
-- immediate publish triggers are serialized so request bursts do not create unbounded concurrent platform writes;
-- credentials are supplied only through environment variables;
-- platform errors are sanitized before persistence/logging;
-- CI uses pinned GitHub Action commit SHAs and read-only repository permissions.
+To run an Azure Function locally, compile with npm run build:functions and use Azure Functions Core Tools with a local Azure Storage emulator.
 
-## Run locally
+## Configuration
 
-Node.js 24 or newer is required.
+Copy .env.example as a reference only. Set all live values through **Azure Function App settings**, not Git source or any NEXT_PUBLIC environment variable.
 
-```bash
-cp .env.example .env
-set -a
-. ./.env
-set +a
-npm start
-```
+- PUBLISH_MODE: dry-run or live; live additionally needs ENABLE_LIVE_POSTING=true.
+- SOCIAL_ACCOUNTS_JSON: array of accounts with unique id, platform (x / linkedin / instagram), accessToken, optional enabled. LinkedIn requires authorUrn (person/organization URN); Instagram requires instagramAccountId.
+- TREND_SOURCES_JSON: JSON array of source definitions with id, kind, url, optional region and bearerToken. kind=hackernews expects Algolia hits, kind=json accepts an array or an object containing items, results, or posts. Items need id/title/url/publishedAt and optionally score, likes, comments, shares, imageUrl and region. Only HTTPS URLs are accepted. Add regional feeds without excluding any region.
+- TREND_MAX_AGE_HOURS (168), MIN_ENGAGEMENT (1), POSTS_PER_ACCOUNT (1), MAX_POSTS_PER_RUN (5), MAX_SOURCE_REQUESTS (12), REQUEST_TIMEOUT_MS (8000), MIN_PUBLISH_INTERVAL_MS (1000).
+- LINKEDIN_VERSION must be a supported YYYYMM LinkedIn API version; META_GRAPH_VERSION must be a supported vXX.X version.
+- Optional LLM_ENABLED=true plus LLM_API_BASE_URL (including API prefix, e.g. /v1), LLM_API_KEY, LLM_MODEL and LLM_PROMPT. The endpoint is OpenAI chat/completions compatible; LiteLLM can proxy supported providers such as Gemini. LiteLLM gateway hosting is external to this TypeScript-only project.
+- RUN_SCHEDULE: Azure Functions six-field UTC NCRONTAB, default every six hours.
 
-The default `PUBLISH_MODE=dry-run` performs no external social-media writes. No package installation is required because the service has no runtime or test dependencies outside Node.js.
+## Deploy entirely to Azure with Terraform
 
-Validate the repository with:
+1. Sign in through Azure CLI; select an appropriate subscription and set ARM_SUBSCRIPTION_ID for AzureRM v4.
+2. Run terraform init, terraform plan and terraform apply from infra/. Customize infra/terraform.tfvars locally; it is gitignored. The resources include SWA Free and, if create_scheduler=true, an Azure Consumption Function App, Y1 plan, and its **required host Azure Storage**.
+3. Obtain Terraform outputs. Set actual service credentials with the Azure Portal or az functionapp config appsettings set, *after* provisioning. Terraform ignores later Function App settings changes to avoid overwriting credentials.
+4. Set GitHub Actions secret AZURE_STATIC_WEB_APPS_API_TOKEN from Azure SWA deployment tokens. For Function deployment, configure AZURE_FUNCTIONAPP_PUBLISH_PROFILE and variable AZURE_FUNCTION_APP_NAME.
+5. Manually run the Deploy Azure workflow. Terraform creates infrastructure; GitHub Actions publishes code.
+6. First test in dry-run mode. POST to the function app manual endpoint at https://YOUR-FUNCTION.azurewebsites.net/api/run with header x-functions-key containing the Azure Functions key. Never place the key in the static dashboard.
 
-```bash
-npm run validate
-```
+**Important Azure constraint:** Azure SWA Free cannot link a separate bring-your-own Functions backend, so the Next.js UI is deliberately static. Timer triggers require a *separate* Azure Functions resource and a host storage account. Azure Functions' monthly free execution grant does **not** mean that a no-billing Azure subscription is entitled to provision Functions; storage is billed separately where applicable. If your subscription prohibits these resources, use create_scheduler=false to deploy only SWA Free. There is no guaranteed Azure-only timer in that case.
 
-## API
+## Limits by design
 
-Health and readiness endpoints are public:
+- Stateless runs cannot guarantee cross-run deduplication, exactly-once publishing, follower analytics, or scheduling beyond the configured timer.
+- Neither social discovery nor publishing APIs are universally free. The built-in Hacker News example does not constitute worldwide social-media trend coverage.
+- We do not include headless browser account-login automation to bypass platform access controls.
+- Video generation is a future adapter. Rights-cleared assets, consent and conspicuous synthetic-content disclosure are necessary for AI-influencer use.
+- No live deployment or account posting can be validated without the Azure subscription, deployment secrets and authorized account tokens.
 
-```text
-GET /healthz
-GET /readyz
-```
+See SECURITY.md for details.
 
-Publishing and job-status endpoints require `Authorization: Bearer <SERVICE_API_KEY>` when an API key is configured. A service API key is mandatory in live mode.
+## One-command CLI deployment
 
-Create an immediate X text post:
-
-```bash
-curl -X POST http://localhost:3000/v1/posts \
-  -H 'Authorization: Bearer replace-with-service-key' \
-  -H 'Idempotency-Key: example-request-0001' \
-  -H 'Content-Type: application/json' \
-  -d '{"platform":"x","text":"Hello from the publisher"}'
-```
-
-Create a scheduled Instagram image post:
-
-```json
-{
-  "platform": "instagram",
-  "text": "Scheduled caption",
-  "media": [
-    {
-      "url": "https://cdn.example.com/photo.jpg",
-      "altText": "Description of the image"
-    }
-  ],
-  "scheduledAt": "2026-10-01T12:00:00.000Z"
-}
-```
-
-The create endpoint returns `202 Accepted` for a new job and a `Location` header pointing to:
-
-```text
-GET /v1/posts/{job-id}
-```
-
-Reusing the same `Idempotency-Key` with the same normalized post returns the existing job. Reusing it with different content returns `409 Conflict`.
-
-## Live configuration
-
-Copy `.env.example` only as a template. Never commit a populated environment file.
-
-For X live mode, provide a user-context access token that is allowed to create posts:
-
-```text
-PUBLISH_MODE=live
-SERVICE_API_KEY=<32+ random characters>
-X_USER_ACCESS_TOKEN=...
-```
-
-For Instagram live mode, provide the account id, access token, and an explicit Graph API version:
-
-```text
-PUBLISH_MODE=live
-SERVICE_API_KEY=<32+ random characters>
-INSTAGRAM_ACCESS_TOKEN=...
-INSTAGRAM_ACCOUNT_ID=...
-META_GRAPH_VERSION=v25.0
-```
-
-The Graph API version is intentionally not hard-coded so an expired/stale platform version cannot silently remain in production.
-
-## Container
-
-Build the same image that CI validates:
-
-```bash
-docker build -t follower-gainer .
-docker run --rm -p 3000:3000 \
-  -e PUBLISH_MODE=dry-run \
-  -v follower-gainer-data:/app/data \
-  follower-gainer
-```
-
-The image runs as a non-root user and includes a readiness-based Docker health check. In production, mount durable storage at `/app/data` or set `SQLITE_PATH` to another persistent location.
-
-### SQLite deployment constraint
-
-The current queue is designed for a **single service replica** using one local SQLite database. Do not run multiple independent replicas against separate database files and expect global idempotency or scheduling guarantees. A future multi-replica deployment should replace the store with a shared transactional database/queue before horizontal scaling.
-
-## CI and production boundary
-
-GitHub Actions validates syntax, behavioral tests, the production container build, container startup/readiness, and an end-to-end dry-run publish through the real HTTP API and worker. Tests never need social-platform secrets and never create real social posts.
-
-CI cannot prove that a particular production X or Instagram account has valid credentials, permissions, quota, account eligibility, or currently supported platform configuration. The first live deployment should therefore perform a controlled credentialed smoke post on the intended accounts and confirm the result before enabling automated scheduling at volume. Do not put those credentials into the repository to perform that check.
-
-See [SECURITY.md](SECURITY.md) for credential and data-handling guidance.
+After installing Node dependencies, Azure CLI, Terraform, Azure Functions Core Tools and logging in with az login, run **npm run deploy:azure**. This TypeScript script runs Terraform init/apply (with your normal Terraform approval), validates/builds the project, deploys the SWA static export with the Azure deployment token read from Azure CLI, and publishes the Function App if provisioned. It never prints or stores a deployment token, and it does not configure social credentials. Terraform variables can be supplied using a local infra/terraform.tfvars file.

@@ -1,79 +1,43 @@
 name: CI
-
 on:
+  workflow_dispatch:
   push:
     branches: [master]
   pull_request:
     branches: [master]
-
 permissions:
   contents: read
-
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-
+    timeout-minutes: 20
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@v4
         with:
-          node-version: "24"
-          package-manager-cache: false
-
-      - name: Validate
-        run: npm run validate
-
-      - name: Build production container
-        run: docker build --tag follower-gainer:ci .
-
-      - name: Smoke-test production container
-        shell: bash
+          node-version: "22"
+      - name: Install dependencies
         run: |
-          set -euo pipefail
-
-          docker run --detach             --name follower-gainer-ci             --publish 127.0.0.1:3000:3000             follower-gainer:ci
-
-          cleanup() {
-            docker logs follower-gainer-ci || true
-            docker rm --force follower-gainer-ci >/dev/null 2>&1 || true
-          }
-          trap cleanup EXIT
-
-          ready=0
-          for attempt in {1..20}; do
-            if curl --fail --silent http://127.0.0.1:3000/readyz >/dev/null; then
-              ready=1
-              break
-            fi
-            sleep 0.5
-          done
-          test "$ready" -eq 1
-
-          curl --fail --silent --show-error             --dump-header /tmp/create-headers             --output /tmp/create-body             --request POST             --header 'Content-Type: application/json'             --header 'Idempotency-Key: ci-smoke-request-001'             --data '{"platform":"x","text":"CI dry-run smoke test"}'             http://127.0.0.1:3000/v1/posts
-
-          location="$(awk 'BEGIN{IGNORECASE=1} /^location:/ {gsub("\r", "", $2); print $2}' /tmp/create-headers)"
-          test -n "$location"
-
-          published=0
-          for attempt in {1..20}; do
-            body="$(curl --fail --silent "http://127.0.0.1:3000$location")"
-            if grep --quiet '"status":"published"' <<<"$body"; then
-              published=1
-              break
-            fi
-            sleep 0.5
-          done
-          test "$published" -eq 1
-
-          docker rm --force follower-gainer-ci >/dev/null
-          trap - EXIT
+          npm install --no-audit --no-fund
+          npm install --prefix functions --no-audit --no-fund
+      - name: Validate frontend, Functions, and tests
+        run: npm run validate
+  terraform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+      - name: Terraform formatting
+        run: terraform fmt -check -recursive infra
+      - name: Terraform initialization
+        run: terraform -chdir=infra init -backend=false -input=false
+      - name: Terraform validation
+        run: terraform -chdir=infra validate -no-color

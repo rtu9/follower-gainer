@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "CommonJS", "moduleResolution": "Node",
+    "lib": ["es2022", "dom"], "rootDir": "..", "outDir": "dist",
+    "strict": true, "esModuleInterop": true, "skipLibCheck": true,
+    "rewriteRelativeImportExtensions": true, "types": ["node"]
+  },
+  "include": ["src/**/*.ts", "../src/lib/**/*.ts"]
+}
