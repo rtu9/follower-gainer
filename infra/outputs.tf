@@ -8,6 +8,6 @@ output "function_app_name" {
   value = var.create_scheduler ? azurerm_linux_function_app.scheduler[0].name : null
 }
 output "manual_run_url" {
-  value = var.create_scheduler ? format("https://%s/api/run", azurerm_linux_function_app.scheduler[0].default_hostname) : null
+  value       = var.create_scheduler ? format("https://%s/api/run", azurerm_linux_function_app.scheduler[0].default_hostname) : null
   description = "Use POST with an Azure Functions key, never from the public dashboard."
 }

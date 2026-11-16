@@ -37,15 +37,15 @@ resource "azurerm_static_web_app" "dashboard" {
 # A timer requires a separate Function App and host Azure Storage.
 # These are runtime infrastructure, not an application database.
 resource "azurerm_storage_account" "functions" {
-  count                            = var.create_scheduler ? 1 : 0
-  name                             = format("%s%s", substr(replace(lower(var.name_prefix), "-", ""), 0, 17), random_string.suffix.result)
-  resource_group_name              = azurerm_resource_group.main.name
-  location                         = azurerm_resource_group.main.location
-  account_tier                     = "Standard"
-  account_replication_type         = "LRS"
-  min_tls_version                  = "TLS1_2"
-  allow_nested_items_to_be_public  = false
-  tags                             = { project = "follower-gainer" }
+  count                           = var.create_scheduler ? 1 : 0
+  name                            = format("%s%s", substr(replace(lower(var.name_prefix), "-", ""), 0, 17), random_string.suffix.result)
+  resource_group_name             = azurerm_resource_group.main.name
+  location                        = azurerm_resource_group.main.location
+  account_tier                    = "Standard"
+  account_replication_type        = "LRS"
+  min_tls_version                 = "TLS1_2"
+  allow_nested_items_to_be_public = false
+  tags                            = { project = "follower-gainer" }
 }
 resource "azurerm_service_plan" "functions" {
   count               = var.create_scheduler ? 1 : 0
@@ -73,13 +73,13 @@ resource "azurerm_linux_function_app" "scheduler" {
   }
   app_settings = {
     FUNCTIONS_WORKER_RUNTIME = "node"
-    RUN_SCHEDULE            = var.run_schedule
-    PUBLISH_MODE            = "dry-run"
-    ENABLE_LIVE_POSTING     = "false"
-    SOCIAL_ACCOUNTS_JSON    = "[]"
-    LLM_ENABLED             = "false"
-    TREND_MAX_AGE_HOURS     = "168"
-    MAX_POSTS_PER_RUN       = "5"
+    RUN_SCHEDULE             = var.run_schedule
+    PUBLISH_MODE             = "dry-run"
+    ENABLE_LIVE_POSTING      = "false"
+    SOCIAL_ACCOUNTS_JSON     = "[]"
+    LLM_ENABLED              = "false"
+    TREND_MAX_AGE_HOURS      = "168"
+    MAX_POSTS_PER_RUN        = "5"
   }
   # Credentials are set through Function App settings AFTER provisioning, never Terraform variables/state.
   lifecycle {
