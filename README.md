@@ -57,3 +57,7 @@ Copy .env.example as a reference only. Set all live values through **Azure Funct
 - No live deployment or account posting can be validated without the Azure subscription, deployment secrets and authorized account tokens.
 
 See SECURITY.md for details.
+
+## One-command CLI deployment
+
+After installing Node dependencies, Azure CLI, Terraform, Azure Functions Core Tools and logging in with az login, run **npm run deploy:azure**. This TypeScript script runs Terraform init/apply (with your normal Terraform approval), validates/builds the project, deploys the SWA static export with the Azure deployment token read from Azure CLI, and publishes the Function App if provisioned. It never prints or stores a deployment token, and it does not configure social credentials. Terraform variables can be supplied using a local infra/terraform.tfvars file.
