@@ -1,0 +1,7 @@
+{
+  "name": "follower-gainer-functions", "version": "1.0.0", "private": true,
+  "main": "dist/functions/src/index.js",
+  "scripts": { "build": "tsc -p tsconfig.json", "start": "func start" },
+  "dependencies": { "@azure/functions": "^4.7.0" },
+  "devDependencies": { "@types/node": "^22.0.0", "typescript": "^5.8.3" }
+}
