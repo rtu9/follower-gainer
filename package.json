@@ -2,8 +2,8 @@
   "name": "follower-gainer", "version": "1.0.0", "private": true,
   "engines": { "node": ">=22" },
   "scripts": {
-    "dev": "next dev", "build": "next build", "start": "next start",
-    "check": "biome check .",
+    "dev": "next dev", "build": "next build", "preview": "next dev",
+    "check": "biome lint ./src ./functions/src ./test",
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.core.json",
     "test": "node --experimental-strip-types --test test/*.test.ts",

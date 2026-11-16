@@ -33,9 +33,10 @@ export async function runWorkflow(
           await (deps.sleep || ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))))(config.minPublishIntervalMs - elapsed);
         }
       }
+      const publishText = formatPost({ ...trend, title: review.text.split("\n\nSource: ")[0]?.trim() || trend.title }, account.platform);
       const outcome = config.mode === "dry-run"
         ? { status: "dry-run" as const, reason: review.reason }
-        : await (deps.publish || publishPost)(account, trend, review.text, config);
+        : await (deps.publish || publishPost)(account, trend, publishText, config);
       lastWriteAt = now();
       results.push({ accountId: account.id, platform: account.platform, trendId: trend.id, ...outcome });
       attempted++;

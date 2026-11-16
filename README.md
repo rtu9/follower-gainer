@@ -12,7 +12,7 @@ A TypeScript/React social publishing experiment. Next.js static export runs on *
 - Rate-aware bounded GET retries; stop writes on publishing 429 and do not automatically repeat ambiguous write failures.
 - Per-account/per-run caps, minimum spacing, dry-run by default.
 - A typed VideoProvider interface for future video integrations; LiteLLM text routing alone does not generate videos.
-- Native TypeScript tests, Next.js build, Azure Functions TypeScript build, Terraform and GitHub Actions.
+- Native TypeScript tests, Next.js build, Azure Functions TypeScript build, Terraform and GitHub Actions. Source links are retained even after optional LLM rewriting.
 
 ## Local validation
 
