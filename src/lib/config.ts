@@ -8,18 +8,23 @@ function integer(env: Environment, name: string, fallback: number, min: number, 
   return value;
 }
 function parseArray<T>(raw: string | undefined, name: string, fallback: T[]): T[] {
-  if (!raw) return fallback;
+  if (!raw) {
+    if (!Number.isSafeInteger(fallback)) throw new ConfigError(name + " is required");
+    return fallback;
+  }
   try { const value: unknown = JSON.parse(raw); if (!Array.isArray(value)) throw new Error("not array"); return value as T[]; }
   catch { throw new ConfigError(name + " must be a JSON array"); }
 }
-const defaultSources: TrendSource[] = [{ id: "hn-global", kind: "hackernews", url: "https://hn.algolia.com/api/v1/search?tags=story&hitsPerPage=100", region: "global" }];
 function validHttps(value: string): boolean {
   try { const url = new URL(value); return url.protocol === "https:" && !!url.hostname && !url.username && !url.password; }
   catch { return false; }
 }
 export function loadConfig(env: Environment): AppConfig {
-  const mode = env.PUBLISH_MODE || "dry-run";
-  if (mode !== "dry-run" && mode !== "live") throw new ConfigError("PUBLISH_MODE must be dry-run or live");
+  const mode = env.PUBLISH_MODE?.trim();
+  if (mode !== "dry-run" && mode !== "live") throw new ConfigError("PUBLISH_MODE must explicitly be dry-run or live");
+  if (mode === "dry-run" && env.APP_ENV !== "test") {
+    throw new ConfigError("dry_run_requires_isolated_test_environment");
+  }
   const accounts = parseArray<SocialAccount>(env.SOCIAL_ACCOUNTS_JSON, "SOCIAL_ACCOUNTS_JSON", []);
   const ids = new Set<string>();
   for (const account of accounts) {
@@ -35,7 +40,7 @@ export function loadConfig(env: Environment): AppConfig {
   }
   if (mode === "live" && env.ENABLE_LIVE_POSTING !== "true") throw new ConfigError("Set ENABLE_LIVE_POSTING=true for live writes");
   if (mode === "live" && accounts.every((a) => a.enabled === false)) throw new ConfigError("At least one enabled account is required");
-  const sources = parseArray<TrendSource>(env.TREND_SOURCES_JSON, "TREND_SOURCES_JSON", defaultSources);
+  const sources = parseArray<TrendSource>(env.TREND_SOURCES_JSON, "TREND_SOURCES_JSON", []);
   if (!sources.length) throw new ConfigError("At least one trend source is required");
   const sourceIds = new Set<string>();
   for (const source of sources) {
@@ -47,18 +52,19 @@ export function loadConfig(env: Environment): AppConfig {
   if (env.META_GRAPH_VERSION && !/^v\d+\.\d+$/.test(env.META_GRAPH_VERSION)) throw new ConfigError("META_GRAPH_VERSION must look like v25.0");
   if (mode === "live" && accounts.some((a) => a.enabled !== false && a.platform === "linkedin") && !env.LINKEDIN_VERSION) throw new ConfigError("LINKEDIN_VERSION required");
   if (mode === "live" && accounts.some((a) => a.enabled !== false && a.platform === "instagram") && !env.META_GRAPH_VERSION) throw new ConfigError("META_GRAPH_VERSION required");
+  if (env.LLM_ENABLED !== "true" && env.LLM_ENABLED !== "false") throw new ConfigError("LLM_ENABLED must be explicitly true or false");
   const llmEnabled = env.LLM_ENABLED === "true";
-  if (llmEnabled && (!env.LLM_API_BASE_URL || !env.LLM_API_KEY || !env.LLM_MODEL || !validHttps(env.LLM_API_BASE_URL))) throw new ConfigError("LLM requires HTTPS base URL, API key and model");
+  if (llmEnabled && (!env.LLM_API_BASE_URL || !env.LLM_API_KEY || !env.LLM_MODEL || !env.LLM_PROMPT?.trim() || !validHttps(env.LLM_API_BASE_URL))) throw new ConfigError("LLM requires HTTPS base URL, API key, model and prompt");
   return {
     mode, accounts: accounts.filter((a) => a.enabled !== false), sources,
-    maxAgeHours: integer(env, "TREND_MAX_AGE_HOURS", 168, 1, 8760),
-    minEngagement: integer(env, "MIN_ENGAGEMENT", 1, 0, 1000000000),
-    postsPerAccount: integer(env, "POSTS_PER_ACCOUNT", 1, 1, 10),
-    maxPostsPerRun: integer(env, "MAX_POSTS_PER_RUN", 5, 1, 100),
-    maxSourceRequests: integer(env, "MAX_SOURCE_REQUESTS", 12, 1, 100),
-    requestTimeoutMs: integer(env, "REQUEST_TIMEOUT_MS", 8000, 1000, 30000),
-    minPublishIntervalMs: integer(env, "MIN_PUBLISH_INTERVAL_MS", 1000, 0, 60000),
+    maxAgeHours: integer(env, "TREND_MAX_AGE_HOURS", NaN, 1, 8760),
+    minEngagement: integer(env, "MIN_ENGAGEMENT", NaN, 0, 1000000000),
+    postsPerAccount: integer(env, "POSTS_PER_ACCOUNT", NaN, 1, 10),
+    maxPostsPerRun: integer(env, "MAX_POSTS_PER_RUN", NaN, 1, 100),
+    maxSourceRequests: integer(env, "MAX_SOURCE_REQUESTS", NaN, 1, 100),
+    requestTimeoutMs: integer(env, "REQUEST_TIMEOUT_MS", NaN, 1000, 30000),
+    minPublishIntervalMs: integer(env, "MIN_PUBLISH_INTERVAL_MS", NaN, 0, 60000),
     linkedinVersion: env.LINKEDIN_VERSION, graphVersion: env.META_GRAPH_VERSION,
-    llm: llmEnabled ? { baseUrl: env.LLM_API_BASE_URL as string, apiKey: env.LLM_API_KEY as string, model: env.LLM_MODEL as string, prompt: env.LLM_PROMPT || "Review for suitability; publish or discard. Preserve accuracy and attribution." } : undefined
+    llm: llmEnabled ? { baseUrl: env.LLM_API_BASE_URL as string, apiKey: env.LLM_API_KEY as string, model: env.LLM_MODEL as string, prompt: env.LLM_PROMPT as string } : undefined
   };
 }
