@@ -60,6 +60,6 @@ export async function publishPost(account: SocialAccount, trend: Trend, text: st
       body: new URLSearchParams({ creation_id: container.id }).toString()
     }, config.requestTimeoutMs, fetchImpl);
     const payload = published.body as { id?: string } | null;
-    return payload?.id ? { status: "published", postId: payload.id } : { status: "failed", reason: "missing_post_id" };
+    return payload?.id ? { status: "published", postId: payload.id } : { status: "uncertain", reason: "missing_provider_receipt" };
   } catch (error) { return failure(error); }
 }
