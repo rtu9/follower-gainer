@@ -1,6 +1,6 @@
 import { fetchResponse, HttpError } from "./http.ts";
 import type { AppConfig, Platform, SocialAccount, Trend } from "./types.ts";
-export interface PlatformWriteResult { status: "published" | "skipped" | "rate-limited" | "failed"; postId?: string; reason?: string }
+export interface PlatformWriteResult { status: "published" | "skipped" | "rate-limited" | "failed" | "uncertain"; postId?: string; reason?: string }
 export function formatPost(trend: Trend, platform: Platform): string {
   // Attribute externally sourced information rather than publishing uncredited verbatim posts.
   const max = platform === "x" ? 280 : platform === "instagram" ? 2200 : 3000;
@@ -11,11 +11,15 @@ export function formatPost(trend: Trend, platform: Platform): string {
   return title + suffix;
 }
 function failure(error: unknown): PlatformWriteResult {
-  if (error instanceof HttpError) return { status: error.status === 429 ? "rate-limited" : "failed", reason: "HTTP " + error.status };
-  return { status: "failed", reason: "network_or_platform_error" };
+  if (error instanceof HttpError) {
+    if (error.status === 429) return { status: "rate-limited", reason: "platform_rate_limited" };
+    if (error.status >= 500) return { status: "uncertain", reason: "platform_write_status_unknown" };
+    return { status: "failed", reason: "platform_request_rejected" };
+  }
+  return { status: "uncertain", reason: "transport_write_status_unknown" };
 }
 export async function publishPost(account: SocialAccount, trend: Trend, text: string, config: AppConfig, fetchImpl: typeof fetch = fetch): Promise<PlatformWriteResult> {
-  if (config.mode === "dry-run") return { status: "published", postId: "dry-run" };
+  if (config.mode === "dry-run") return { status: "skipped", reason: "dry_run_not_dispatched" };
   if (!account.accessToken) return { status: "failed", reason: "missing_access_token" };
   try {
     if (account.platform === "x") {
@@ -24,7 +28,7 @@ export async function publishPost(account: SocialAccount, trend: Trend, text: st
         body: JSON.stringify({ text: text.slice(0, 280) })
       }, config.requestTimeoutMs, fetchImpl);
       const payload = response.body as { data?: { id?: string } } | null;
-      return payload?.data?.id ? { status: "published", postId: String(payload.data.id) } : { status: "failed", reason: "missing_post_id" };
+      return payload?.data?.id ? { status: "published", postId: String(payload.data.id) } : { status: "uncertain", reason: "missing_provider_receipt" };
     }
     if (account.platform === "linkedin") {
       const response = await fetchResponse("https://api.linkedin.com/rest/posts", {
@@ -39,7 +43,7 @@ export async function publishPost(account: SocialAccount, trend: Trend, text: st
         })
       }, config.requestTimeoutMs, fetchImpl);
       const id = response.headers.get("x-restli-id");
-      return id ? { status: "published", postId: id } : { status: "failed", reason: "missing_post_id" };
+      return id ? { status: "published", postId: id } : { status: "uncertain", reason: "missing_provider_receipt" };
     }
     if (!trend.imageUrl) return { status: "skipped", reason: "instagram_requires_public_https_image" };
     const endpoint = "https://graph.facebook.com/" + encodeURIComponent(config.graphVersion || "") + "/" + encodeURIComponent(account.instagramAccountId || "");
@@ -49,7 +53,7 @@ export async function publishPost(account: SocialAccount, trend: Trend, text: st
       body: new URLSearchParams({ image_url: trend.imageUrl, caption: text.slice(0, 2200) }).toString()
     }, config.requestTimeoutMs, fetchImpl);
     const container = created.body as { id?: string } | null;
-    if (!container?.id) return { status: "failed", reason: "missing_container_id" };
+    if (!container?.id) return { status: "uncertain", reason: "missing_container_receipt" };
     const published = await fetchResponse(endpoint + "/media_publish", {
       method: "POST",
       headers: { authorization: "Bearer " + account.accessToken, "content-type": "application/x-www-form-urlencoded" },
