@@ -25,6 +25,8 @@ export async function reviewTrend(trend: Trend, originalText: string, llm: LlmSe
     const text = parsed.text.includes(trend.url) ? parsed.text.trim() : parsed.text.trim() + "\n\nSource: " + trend.url;
     return { action: "publish", text };
   } catch (error) {
-    return { action: "publish", text: originalText, reason: error instanceof HttpError && error.status === 429 ? "llm_rate_limited" : "llm_unavailable" };
+    // An enabled reviewer is an approval gate. A timeout, 429 or invalid
+    // result must never silently turn into a live public post.
+    return { action: "discard", text: "", reason: error instanceof HttpError && error.status === 429 ? "llm_rate_limited" : "llm_unavailable" };
   }
 }
