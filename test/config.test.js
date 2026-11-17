@@ -5,10 +5,16 @@ import { ConfigError, loadConfig } from "../src/config.js";
 const STRONG_KEY = "service-key-that-is-at-least-32-characters-long";
 
 test("dry-run mode needs no secrets", () => {
-  const config = loadConfig({});
+  const config = loadConfig({ PUBLISH_MODE: "dry-run", APP_ENV: "test" });
   assert.equal(config.publishMode, "dry-run");
   assert.deepEqual(config.enabledPlatforms, ["x", "instagram"]);
   assert.equal(config.serviceApiKey, null);
+});
+
+test("missing mode and dry-run outside tests fail instead of simulating production", () => {
+  assert.throws(() => loadConfig({}), /PUBLISH_MODE is required/);
+  assert.throws(() => loadConfig({ PUBLISH_MODE: "dry-run" }), /restricted to APP_ENV=test/);
+  assert.throws(() => loadConfig({ PUBLISH_MODE: "dry-run", APP_ENV: "production" }), /restricted to APP_ENV=test/);
 });
 
 test("live X requires service and platform credentials", () => {
@@ -83,7 +89,7 @@ test("live Instagram requires explicit valid graph version", () => {
 
 test("unknown platforms are rejected", () => {
   assert.throws(
-    () => loadConfig({ ENABLED_PLATFORMS: "x,youtube" }),
+    () => loadConfig({ PUBLISH_MODE: "dry-run", APP_ENV: "test", ENABLED_PLATFORMS: "x,youtube" }),
     /Unsupported platform/
   );
 });

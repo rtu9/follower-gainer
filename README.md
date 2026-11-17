@@ -15,7 +15,7 @@ X media upload is intentionally rejected until its upload flow is implemented an
 
 ## Safety and reliability baseline
 
-- dry-run mode is the default;
+- publish mode must be explicitly configured; dry-run is restricted to test environments;
 - live mode refuses to start without required platform credentials;
 - live mode requires a service API bearer key of at least 32 characters;
 - live mode refuses ephemeral in-memory SQLite storage;
@@ -28,7 +28,7 @@ X media upload is intentionally rejected until its upload flow is implemented an
 - immediate publish triggers are serialized so request bursts do not create unbounded concurrent platform writes;
 - credentials are supplied only through environment variables;
 - platform errors are sanitized before persistence/logging;
-- CI uses pinned GitHub Action commit SHAs and read-only repository permissions.
+- local checks do not require social-platform secrets.
 
 ## Run locally
 
@@ -42,7 +42,7 @@ set +a
 npm start
 ```
 
-The default `PUBLISH_MODE=dry-run` performs no external social-media writes. No package installation is required because the service has no runtime or test dependencies outside Node.js.
+The example config uses `APP_ENV=test` and `PUBLISH_MODE=dry-run`; it performs no external social-media writes and is for isolated testing only. Missing publish mode fails startup. No package installation is required because the service has no runtime or test dependencies outside Node.js.
 
 Validate the repository with:
 
@@ -126,6 +126,7 @@ Build the same image that CI validates:
 ```bash
 docker build -t follower-gainer .
 docker run --rm -p 3000:3000 \
+  -e APP_ENV=test \
   -e PUBLISH_MODE=dry-run \
   -v follower-gainer-data:/app/data \
   follower-gainer
@@ -139,7 +140,7 @@ The current queue is designed for a **single service replica** using one local S
 
 ## CI and production boundary
 
-GitHub Actions validates syntax, behavioral tests, the production container build, container startup/readiness, and an end-to-end dry-run publish through the real HTTP API and worker. Tests never need social-platform secrets and never create real social posts.
+Run the syntax and behavioral checks locally with `npm run validate`. These tests do not require social-platform secrets and do not create real social posts. GitHub Actions is not a required validation path.
 
 CI cannot prove that a particular production X or Instagram account has valid credentials, permissions, quota, account eligibility, or currently supported platform configuration. The first live deployment should therefore perform a controlled credentialed smoke post on the intended accounts and confirm the result before enabling automated scheduling at volume. Do not put those credentials into the repository to perform that check.
 

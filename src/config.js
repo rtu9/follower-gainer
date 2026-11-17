@@ -40,9 +40,12 @@ function required(env, name) {
 }
 
 export function loadConfig(env = process.env) {
-  const publishMode = env.PUBLISH_MODE || "dry-run";
+  const publishMode = required(env, "PUBLISH_MODE");
   if (!["dry-run", "live"].includes(publishMode)) {
     throw new ConfigError("PUBLISH_MODE must be dry-run or live");
+  }
+  if (publishMode === "dry-run" && env.APP_ENV !== "test") {
+    throw new ConfigError("dry-run is restricted to APP_ENV=test");
   }
 
   const enabledPlatforms = parsePlatforms(env.ENABLED_PLATFORMS);
