@@ -12,7 +12,7 @@ export interface AppConfig {
 }
 export interface PublishResult {
   accountId: string; platform: Platform; trendId: string;
-  status: "dry-run" | "published" | "skipped" | "rate-limited" | "failed"; postId?: string; reason?: string
+  status: "dry-run" | "published" | "skipped" | "rate-limited" | "failed" | "uncertain"; postId?: string; reason?: string
 }
 export interface RunReport {
   mode: PublishMode; startedAt: string; completedAt: string; trendsFound: number;
