@@ -155,9 +155,7 @@ export function createHttpServer({ config, store, worker }) {
         });
       }
 
-      console.error("request_failed", {
-        message: error && error.message ? error.message : "unknown"
-      });
+      console.error("request_failed");
       return json(res, 500, { error: "internal_error" });
     }
   });

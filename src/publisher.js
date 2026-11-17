@@ -77,10 +77,8 @@ export class PublisherWorker {
     if (this.timer) return;
 
     this.timer = setInterval(() => {
-      this.kick().catch((error) => {
-        this.logger.error?.("worker_tick_failed", {
-          message: error && error.message ? error.message : "unknown"
-        });
+      this.kick().catch(() => {
+        this.logger.error?.("worker_tick_failed");
       });
     }, intervalMs);
 
