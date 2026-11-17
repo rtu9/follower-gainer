@@ -22,7 +22,7 @@ X media upload is intentionally rejected until its upload flow is implemented an
 - every publish request requires an idempotency key;
 - jobs are persisted before publication;
 - scheduled jobs survive process restarts;
-- interrupted in-flight jobs are recovered;
+- interrupted in-flight jobs require reconciliation against the platform and are not automatically repeated;
 - rate-limit responses can retry with bounded exponential backoff;
 - ambiguous write failures such as network timeouts and generic server errors are not blindly retried, reducing duplicate-post risk on platforms without a documented write-idempotency key;
 - immediate publish triggers are serialized so request bursts do not create unbounded concurrent platform writes;

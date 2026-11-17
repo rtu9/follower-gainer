@@ -165,10 +165,10 @@ export class PublishStore {
   recoverStaleProcessing(cutoffMs, now = Date.now()) {
     const result = this.db.prepare(`
       UPDATE publish_jobs
-      SET status = 'queued', next_attempt_at = ?, updated_at = ?,
-          last_error = 'Recovered after worker interruption'
+      SET status = 'failed', updated_at = ?,
+          last_error = 'Publishing was interrupted; check the platform before attempting another post.'
       WHERE status = 'processing' AND updated_at < ?
-    `).run(now, now, cutoffMs);
+    `).run(now, cutoffMs);
     return Number(result.changes);
   }
 

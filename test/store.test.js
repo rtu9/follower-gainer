@@ -64,7 +64,7 @@ test("claim, reschedule, and publish preserve attempt state", () => {
   }
 });
 
-test("stale processing jobs are recovered", () => {
+test("interrupted processing is failed for reconciliation rather than retried", () => {
   const store = new PublishStore(":memory:");
   try {
     const { job } = store.enqueue("request-123", samplePost(), 1000);
@@ -75,7 +75,9 @@ test("stale processing jobs are recovered", () => {
     );
 
     assert.equal(recovered, 1);
-    assert.equal(store.getById(job.id).status, "queued");
+    assert.equal(store.getById(job.id).status, "failed");
+    assert.match(store.getById(job.id).lastError, /check the platform/);
+    assert.equal(store.claimNext(Date.parse(job.post.scheduledAt) + 2000), null);
   } finally {
     store.close();
   }

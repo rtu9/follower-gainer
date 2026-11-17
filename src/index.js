@@ -14,7 +14,9 @@ const worker = new PublisherWorker({
   retryBaseDelayMs: config.retryBaseDelayMs
 });
 
-store.recoverStaleProcessing(Date.now() - 5 * 60 * 1000);
+// This deployment supports a single replica. An interrupted write may already
+// have succeeded remotely, so require reconciliation instead of retrying it.
+store.recoverStaleProcessing(Date.now() + 1);
 worker.start(config.workerIntervalMs);
 
 const server = createHttpServer({ config, store, worker });
