@@ -17,6 +17,10 @@ async function execute(context: InvocationContext): Promise<HttpResponseInit> {
     }));
     return { status: 200, jsonBody: report };
   } catch (error) {
+    if (error instanceof Error && error.message === "durable_publish_ledger_unconfigured") {
+      context.warn("live_publishing_blocked_without_durable_ledger");
+      return { status: 503, jsonBody: { error: "live_publishing_unavailable", message: "Durable publication idempotency and reconciliation are not configured" } };
+    }
     if (error instanceof ConfigError) {
       // Configuration names are safe, but never print credential values.
       context.warn("invalid_configuration", error.message);
@@ -36,7 +40,7 @@ app.http("run", {
 });
 
 app.timer("scheduledRun", {
-  schedule: process.env.RUN_SCHEDULE || "0 0 */6 * * *",
+  schedule: "%RUN_SCHEDULE%",
   useMonitor: true,
   handler: async (_timer, context: InvocationContext) => {
     const response = await execute(context);
