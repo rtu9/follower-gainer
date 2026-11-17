@@ -8,15 +8,21 @@ export type PublishFn = typeof publishPost;
 
 export async function runWorkflow(
   config: AppConfig,
-  deps: { discover?: DiscoverFn; review?: ReviewFn; publish?: PublishFn; now?: () => number; sleep?: (ms: number) => Promise<void> } = {}
+  deps: { discover?: DiscoverFn; review?: ReviewFn; publishOnce?: PublishFn; now?: () => number; sleep?: (ms: number) => Promise<void> } = {}
 ): Promise<RunReport> {
+  // Timer and HTTP triggers are multi-instance. Live posting without a durable
+  // account/source reservation and recovery ledger would repeat writes each run.
+  // Only an execution adapter backed by such a ledger may enable live dispatch.
+  if (config.mode === "live" && !deps.publishOnce) {
+    throw new Error("durable_publish_ledger_unconfigured");
+  }
   const now = deps.now || Date.now;
   const startedAt = new Date(now()).toISOString();
   const discovered = await (deps.discover || discover)(config);
   const eligible = selectTrends(discovered.trends, config.maxAgeHours, config.minEngagement, now());
   const results: PublishResult[] = [];
   let lastWriteAt = 0;
-  for (const account of config.accounts) {
+  accountLoop: for (const account of config.accounts) {
     let attempted = 0;
     for (const trend of eligible) {
       if (attempted >= config.postsPerAccount || results.length >= config.maxPostsPerRun) break;
@@ -36,10 +42,11 @@ export async function runWorkflow(
       const publishText = formatPost({ ...trend, title: review.text.split("\n\nSource: ")[0]?.trim() || trend.title }, account.platform);
       const outcome = config.mode === "dry-run"
         ? { status: "dry-run" as const, reason: review.reason }
-        : await (deps.publish || publishPost)(account, trend, publishText, config);
+        : await deps.publishOnce!(account, trend, publishText, config);
       lastWriteAt = now();
       results.push({ accountId: account.id, platform: account.platform, trendId: trend.id, ...outcome });
       attempted++;
+      if (outcome.status === "uncertain") break accountLoop;
       if (outcome.status === "rate-limited") break;
     }
     if (results.length >= config.maxPostsPerRun) break;
