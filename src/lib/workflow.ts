@@ -1,6 +1,7 @@
 import { discover, selectTrends } from "./discovery.ts";
 import { reviewTrend } from "./llm.ts";
-import { formatPost, publishPost } from "./publish.ts";
+import { formatPost } from "./publish.ts";
+import type { publishPost } from "./publish.ts";
 import type { AppConfig, RunReport, PublishResult } from "./types.ts";
 export type DiscoverFn = typeof discover;
 export type ReviewFn = typeof reviewTrend;
