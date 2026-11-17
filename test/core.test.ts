@@ -145,3 +145,22 @@ test("ambiguous platform write is uncertain and cannot be described as failed or
   assert.equal(result.status, "uncertain");
   assert.equal(result.postId, undefined);
 });
+
+test("workflow stops later account writes after an uncertain provider response", async () => {
+  const config = configured({
+    PUBLISH_MODE: "live", ENABLE_LIVE_POSTING: "true",
+    SOCIAL_ACCOUNTS_JSON: '[{"id":"a","platform":"x","accessToken":"test"},{"id":"b","platform":"x","accessToken":"test"}]',
+  });
+  let writes = 0;
+  const report = await runWorkflow(config, {
+    now: () => now,
+    discover: async () => ({ trends: [trend], sourcesChecked: 1, errors: [] }),
+    publishOnce: async () => {
+      writes++;
+      return { status: "uncertain", reason: "transport_write_status_unknown" };
+    },
+  });
+  assert.equal(writes, 1);
+  assert.equal(report.results.length, 1);
+  assert.equal(report.results[0]?.status, "uncertain");
+});
