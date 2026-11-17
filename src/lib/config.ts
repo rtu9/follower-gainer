@@ -1,17 +1,15 @@
 import type { AppConfig, SocialAccount, TrendSource } from "./types.ts";
 type Environment = Record<string, string | undefined>;
 export class ConfigError extends Error { constructor(message: string) { super(message); this.name = "ConfigError"; } }
-function integer(env: Environment, name: string, fallback: number, min: number, max: number): number {
-  const raw = env[name]; if (raw === undefined || raw === "") return fallback;
+function integer(env: Environment, name: string, min: number, max: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw.trim() === "") throw new ConfigError(name + " is required");
   const value = Number(raw);
-  if (!Number.isInteger(value) || value < min || value > max) throw new ConfigError(name + " must be an integer between " + min + " and " + max);
+  if (!Number.isSafeInteger(value) || value < min || value > max) throw new ConfigError(name + " must be an integer between " + min + " and " + max);
   return value;
 }
 function parseArray<T>(raw: string | undefined, name: string, fallback: T[]): T[] {
-  if (!raw) {
-    if (!Number.isSafeInteger(fallback)) throw new ConfigError(name + " is required");
-    return fallback;
-  }
+  if (!raw) return fallback;
   try { const value: unknown = JSON.parse(raw); if (!Array.isArray(value)) throw new Error("not array"); return value as T[]; }
   catch { throw new ConfigError(name + " must be a JSON array"); }
 }
@@ -57,13 +55,13 @@ export function loadConfig(env: Environment): AppConfig {
   if (llmEnabled && (!env.LLM_API_BASE_URL || !env.LLM_API_KEY || !env.LLM_MODEL || !env.LLM_PROMPT?.trim() || !validHttps(env.LLM_API_BASE_URL))) throw new ConfigError("LLM requires HTTPS base URL, API key, model and prompt");
   return {
     mode, accounts: accounts.filter((a) => a.enabled !== false), sources,
-    maxAgeHours: integer(env, "TREND_MAX_AGE_HOURS", NaN, 1, 8760),
-    minEngagement: integer(env, "MIN_ENGAGEMENT", NaN, 0, 1000000000),
-    postsPerAccount: integer(env, "POSTS_PER_ACCOUNT", NaN, 1, 10),
-    maxPostsPerRun: integer(env, "MAX_POSTS_PER_RUN", NaN, 1, 100),
-    maxSourceRequests: integer(env, "MAX_SOURCE_REQUESTS", NaN, 1, 100),
-    requestTimeoutMs: integer(env, "REQUEST_TIMEOUT_MS", NaN, 1000, 30000),
-    minPublishIntervalMs: integer(env, "MIN_PUBLISH_INTERVAL_MS", NaN, 0, 60000),
+    maxAgeHours: integer(env, "TREND_MAX_AGE_HOURS", 1, 8760),
+    minEngagement: integer(env, "MIN_ENGAGEMENT", 0, 1000000000),
+    postsPerAccount: integer(env, "POSTS_PER_ACCOUNT", 1, 10),
+    maxPostsPerRun: integer(env, "MAX_POSTS_PER_RUN", 1, 100),
+    maxSourceRequests: integer(env, "MAX_SOURCE_REQUESTS", 1, 100),
+    requestTimeoutMs: integer(env, "REQUEST_TIMEOUT_MS", 1000, 30000),
+    minPublishIntervalMs: integer(env, "MIN_PUBLISH_INTERVAL_MS", 0, 60000),
     linkedinVersion: env.LINKEDIN_VERSION, graphVersion: env.META_GRAPH_VERSION,
     llm: llmEnabled ? { baseUrl: env.LLM_API_BASE_URL as string, apiKey: env.LLM_API_KEY as string, model: env.LLM_MODEL as string, prompt: env.LLM_PROMPT as string } : undefined
   };
