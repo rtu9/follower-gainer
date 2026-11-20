@@ -1,19 +1,37 @@
 {
-  "name": "follower-gainer", "version": "1.0.0", "private": true,
-  "engines": { "node": ">=22" },
+  "name": "follower-gainer",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "dev": "next dev", "build": "next build", "preview": "next dev", "deploy:azure": "node --experimental-strip-types scripts/deploy.ts",
-    "check": "biome lint ./src ./functions/src ./test ./scripts",
-    "format": "biome check --write .",
+    "dev": "next dev",
+    "build": "next build",
+    "preview": "next dev",
+    "deploy:azure": "node --experimental-strip-types scripts/deploy.ts",
+    "check": "vp lint src functions/src test scripts",
+    "format": "vp fmt src functions/src test scripts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.tests.json",
     "test": "node --experimental-strip-types --test test/*.test.ts",
     "build:functions": "npm --prefix functions run build",
     "validate": "npm run check && npm run typecheck && npm test && npm run build && npm run build:functions"
   },
-  "dependencies": { "next": "^15.5.0", "react": "^19.1.0", "react-dom": "^19.1.0" },
+  "dependencies": {
+    "next": "^15.5.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
   "devDependencies": {
-    "@biomejs/biome": "^2.2.0", "@azure/static-web-apps-cli": "^2.0.2", "@types/node": "^22.0.0", "@types/react": "^19.1.0",
-    "@types/react-dom": "^19.1.0", "typescript": "^5.8.3", "tailwindcss": "^3.4.17",
-    "daisyui": "^4.12.24", "postcss": "^8.4.0", "autoprefixer": "^10.4.0"
+    "@azure/static-web-apps-cli": "^2.0.2",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "autoprefixer": "^10.4.0",
+    "daisyui": "^4.12.24",
+    "postcss": "^8.4.0",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.8.3",
+    "vite-plus": "^1.4.0"
   }
 }

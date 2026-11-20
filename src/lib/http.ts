@@ -1,5 +1,13 @@
 export class HttpError extends Error {
-  constructor(public readonly status: number, public readonly retryAfterMs: number = 0) { super("Upstream HTTP " + status); this.name = "HttpError"; }
+  readonly status: number;
+  readonly retryAfterMs: number;
+
+  constructor(status: number, retryAfterMs = 0) {
+    super("Upstream HTTP " + status);
+    this.name = "HttpError";
+    this.status = status;
+    this.retryAfterMs = retryAfterMs;
+  }
 }
 export function retryAfterMs(headers: Headers, nowMs = Date.now()): number {
   const value = headers.get("retry-after"); if (!value) return 0;
