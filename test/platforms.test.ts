@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createInstagramAdapter } from "../src/platforms/instagram.js";
-import { createXAdapter } from "../src/platforms/x.js";
+import { createInstagramAdapter } from "../src/platforms/instagram.ts";
+import { createXAdapter } from "../src/platforms/x.ts";
 
-function jsonResponse(value, status = 200) {
+function jsonResponse(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), {
     status,
     headers: { "content-type": "application/json" }
@@ -11,9 +11,9 @@ function jsonResponse(value, status = 200) {
 }
 
 test("X adapter sends a text post with bearer auth", async () => {
-  const calls = [];
-  const fetchImpl = async (url, options) => {
-    calls.push({ url, options });
+  const calls: Array<{ url: string; options: { headers: { authorization: string }; body: string } }> = [];
+  const fetchImpl = async (url: string | URL | Request, options?: RequestInit): Promise<Response> => {
+    calls.push({ url: String(url), options: { headers: { authorization: new Headers(options?.headers).get("authorization") || "" }, body: String(options?.body ?? "") } });
     return jsonResponse({ data: { id: "x-123" } });
   };
 
@@ -34,9 +34,9 @@ test("X adapter sends a text post with bearer auth", async () => {
 });
 
 test("Instagram adapter creates and publishes an image container", async () => {
-  const calls = [];
-  const fetchImpl = async (url, options) => {
-    calls.push({ url, options });
+  const calls: Array<{ url: string; options: { headers: { authorization: string }; body: string } }> = [];
+  const fetchImpl = async (url: string | URL | Request, options?: RequestInit): Promise<Response> => {
+    calls.push({ url: String(url), options: { headers: { authorization: new Headers(options?.headers).get("authorization") || "" }, body: String(options?.body ?? "") } });
     if (calls.length === 1) return jsonResponse({ id: "container-1" });
     return jsonResponse({ id: "ig-123" });
   };

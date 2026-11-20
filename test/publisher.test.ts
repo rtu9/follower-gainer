@@ -1,8 +1,9 @@
+import type { Post } from "../src/types.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { UpstreamError } from "../src/http-client.js";
-import { PublisherWorker } from "../src/publisher.js";
-import { PublishStore } from "../src/store.js";
+import { UpstreamError } from "../src/http-client.ts";
+import { PublisherWorker } from "../src/publisher.ts";
+import { PublishStore } from "../src/store.ts";
 
 const silentLogger = {
   info() {},
@@ -10,7 +11,7 @@ const silentLogger = {
   error() {}
 };
 
-function post() {
+function post(): Post {
   return {
     platform: "x",
     text: "hello",
@@ -37,8 +38,8 @@ test("worker publishes a queued job", async () => {
 
     const processed = await worker.processOne(Date.parse(job.post.scheduledAt));
     assert.equal(processed, true);
-    assert.equal(store.getById(job.id).status, "published");
-    assert.equal(store.getById(job.id).result.platformPostId, "42");
+    assert.equal(store.getById(job.id)!.status, "published");
+    assert.equal(store.getById(job.id)!.result?.platformPostId, "42");
   } finally {
     store.close();
   }
@@ -101,7 +102,7 @@ test("non-retriable failures become terminal", async () => {
     });
 
     await worker.processOne(Date.parse(job.post.scheduledAt));
-    assert.equal(store.getById(job.id).status, "failed");
+    assert.equal(store.getById(job.id)!.status, "failed");
   } finally {
     store.close();
   }
@@ -109,9 +110,9 @@ test("non-retriable failures become terminal", async () => {
 
 test("kick prevents concurrent publish operations", async () => {
   const store = new PublishStore(":memory:");
-  let release;
-  const gate = new Promise((resolve) => {
-    release = resolve;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = () => resolve();
   });
 
   try {

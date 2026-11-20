@@ -1,8 +1,9 @@
+import type { Post } from "../src/types.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { IdempotencyConflictError, PublishStore } from "../src/store.js";
+import { IdempotencyConflictError, PublishStore } from "../src/store.ts";
 
-function samplePost(text = "hello") {
+function samplePost(text = "hello"): Post {
   return {
     platform: "x",
     text,
@@ -44,21 +45,21 @@ test("claim, reschedule, and publish preserve attempt state", () => {
     const { job } = store.enqueue("request-123", samplePost(), 1000);
     const claimed = store.claimNext(Date.parse(job.post.scheduledAt));
 
-    assert.equal(claimed.status, "processing");
-    assert.equal(claimed.attemptCount, 1);
+    assert.equal(claimed?.status, "processing");
+    assert.equal(claimed?.attemptCount, 1);
 
     const retryAt = Date.parse(job.post.scheduledAt) + 5000;
     store.reschedule(job.id, "temporary failure", retryAt, retryAt - 1);
-    assert.equal(store.getById(job.id).status, "queued");
+    assert.equal(store.getById(job.id)!.status, "queued");
     assert.equal(store.claimNext(retryAt - 1), null);
 
     const secondClaim = store.claimNext(retryAt);
-    assert.equal(secondClaim.attemptCount, 2);
+    assert.equal(secondClaim?.attemptCount, 2);
 
     store.markPublished(job.id, { platformPostId: "abc" }, retryAt + 1);
     const published = store.getById(job.id);
-    assert.equal(published.status, "published");
-    assert.equal(published.result.platformPostId, "abc");
+    assert.equal(published?.status, "published");
+    assert.equal(published?.result?.platformPostId, "abc");
   } finally {
     store.close();
   }
@@ -75,8 +76,8 @@ test("interrupted processing is failed for reconciliation rather than retried", 
     );
 
     assert.equal(recovered, 1);
-    assert.equal(store.getById(job.id).status, "failed");
-    assert.match(store.getById(job.id).lastError, /check the platform/);
+    assert.equal(store.getById(job.id)!.status, "failed");
+    assert.match(store.getById(job.id)!.lastError, /check the platform/);
     assert.equal(store.claimNext(Date.parse(job.post.scheduledAt) + 2000), null);
   } finally {
     store.close();

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ConfigError, loadConfig } from "../src/config.js";
+import { ConfigError, loadConfig } from "../src/config.ts";
 
 const STRONG_KEY = "service-key-that-is-at-least-32-characters-long";
 

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { requestJson, UpstreamError } from "../src/http-client.js";
+import { requestJson, UpstreamError } from "../src/http-client.ts";
 
-function response(status) {
+function response(status: number): Response {
   return new Response(JSON.stringify({ error: "upstream" }), {
     status,
     headers: { "content-type": "application/json" }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ValidationError, validatePost } from "../src/post.js";
+import { ValidationError, validatePost } from "../src/post.ts";
 
 const NOW = Date.parse("2026-09-30T00:00:00.000Z");
 
