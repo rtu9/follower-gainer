@@ -1,3 +1,4 @@
+import type { Job, Post } from "../src/types.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createInstagramAdapter } from "../src/platforms/instagram.ts";
@@ -8,6 +9,15 @@ function jsonResponse(value: unknown, status = 200): Response {
     status,
     headers: { "content-type": "application/json" }
   });
+}
+
+
+function jobFor(post: Post): Job {
+  return {
+    id: "adapter-test-job", idempotencyKey: "test-request", payloadHash: "fixture",
+    post, status: "processing", scheduledAtMs: 0, nextAttemptAtMs: 0,
+    attemptCount: 1, result: null, lastError: null, createdAtMs: 0, updatedAtMs: 0
+  };
 }
 
 test("X adapter sends a text post with bearer auth", async () => {
@@ -26,7 +36,8 @@ test("X adapter sends a text post with bearer auth", async () => {
     fetchImpl
   );
 
-  const result = await adapter.publish({ text: "hello" });
+  const post: Post = { platform: "x", text: "hello", media: [], scheduledAt: null };
+  const result = await adapter.publish(post, jobFor(post));
   assert.equal(result.platformPostId, "x-123");
   assert.equal(calls[0].url, "https://api.x.test/2/tweets");
   assert.equal(calls[0].options.headers.authorization, "Bearer secret-token");
@@ -52,15 +63,11 @@ test("Instagram adapter creates and publishes an image container", async () => {
     fetchImpl
   );
 
-  const result = await adapter.publish({
-    text: "caption",
-    media: [
-      {
-        url: "https://cdn.example.test/photo.jpg",
-        altText: "Accessible description"
-      }
-    ]
-  });
+  const post: Post = {
+    platform: "instagram", text: "caption", scheduledAt: null,
+    media: [{ type: "image", url: "https://cdn.example.test/photo.jpg", altText: "Accessible description" }]
+  };
+  const result = await adapter.publish(post, jobFor(post));
 
   assert.equal(result.platformPostId, "ig-123");
   assert.equal(

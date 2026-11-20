@@ -43,12 +43,12 @@ test("claim, reschedule, and publish preserve attempt state", () => {
   const store = new PublishStore(":memory:");
   try {
     const { job } = store.enqueue("request-123", samplePost(), 1000);
-    const claimed = store.claimNext(Date.parse(job.post.scheduledAt));
+    const claimed = store.claimNext(Date.parse(job.post.scheduledAt!));
 
     assert.equal(claimed?.status, "processing");
     assert.equal(claimed?.attemptCount, 1);
 
-    const retryAt = Date.parse(job.post.scheduledAt) + 5000;
+    const retryAt = Date.parse(job.post.scheduledAt!) + 5000;
     store.reschedule(job.id, "temporary failure", retryAt, retryAt - 1);
     assert.equal(store.getById(job.id)!.status, "queued");
     assert.equal(store.claimNext(retryAt - 1), null);
@@ -69,16 +69,16 @@ test("interrupted processing is failed for reconciliation rather than retried", 
   const store = new PublishStore(":memory:");
   try {
     const { job } = store.enqueue("request-123", samplePost(), 1000);
-    store.claimNext(Date.parse(job.post.scheduledAt));
+    store.claimNext(Date.parse(job.post.scheduledAt!));
     const recovered = store.recoverStaleProcessing(
-      Date.parse(job.post.scheduledAt) + 1,
-      Date.parse(job.post.scheduledAt) + 1000
+      Date.parse(job.post.scheduledAt!) + 1,
+      Date.parse(job.post.scheduledAt!) + 1000
     );
 
     assert.equal(recovered, 1);
     assert.equal(store.getById(job.id)!.status, "failed");
     assert.match(store.getById(job.id)!.lastError, /check the platform/);
-    assert.equal(store.claimNext(Date.parse(job.post.scheduledAt) + 2000), null);
+    assert.equal(store.claimNext(Date.parse(job.post.scheduledAt!) + 2000), null);
   } finally {
     store.close();
   }

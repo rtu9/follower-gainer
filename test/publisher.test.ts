@@ -36,7 +36,7 @@ test("worker publishes a queued job", async () => {
       logger: silentLogger
     });
 
-    const processed = await worker.processOne(Date.parse(job.post.scheduledAt));
+    const processed = await worker.processOne(Date.parse(job.post.scheduledAt!));
     assert.equal(processed, true);
     assert.equal(store.getById(job.id)!.status, "published");
     assert.equal(store.getById(job.id)!.result?.platformPostId, "42");
@@ -68,7 +68,7 @@ test("retriable upstream failures are queued again", async () => {
       logger: silentLogger
     });
 
-    await worker.processOne(Date.parse(job.post.scheduledAt));
+    await worker.processOne(Date.parse(job.post.scheduledAt!));
     const retry = store.getById(job.id);
     assert.equal(retry.status, "queued");
     assert.equal(retry.attemptCount, 1);
@@ -101,7 +101,7 @@ test("non-retriable failures become terminal", async () => {
       logger: silentLogger
     });
 
-    await worker.processOne(Date.parse(job.post.scheduledAt));
+    await worker.processOne(Date.parse(job.post.scheduledAt!));
     assert.equal(store.getById(job.id)!.status, "failed");
   } finally {
     store.close();
@@ -141,15 +141,15 @@ test("kick prevents concurrent publish operations", async () => {
       logger: silentLogger
     });
 
-    const first = worker.kick(Date.parse(post().scheduledAt));
+    const first = worker.kick(Date.parse(post().scheduledAt!));
     await new Promise((resolve) => setImmediate(resolve));
 
-    assert.equal(await worker.kick(Date.parse(post().scheduledAt)), false);
+    assert.equal(await worker.kick(Date.parse(post().scheduledAt!)), false);
     assert.equal(calls, 1);
 
     release();
     assert.equal(await first, true);
-    assert.equal(await worker.kick(Date.parse(post().scheduledAt)), true);
+    assert.equal(await worker.kick(Date.parse(post().scheduledAt!)), true);
     assert.equal(calls, 2);
   } finally {
     store.close();
