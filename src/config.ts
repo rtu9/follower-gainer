@@ -1,13 +1,15 @@
-const SUPPORTED_PLATFORMS = new Set(["x", "instagram"]);
+import type { AppConfig, Platform } from "./types.ts";
+
+const SUPPORTED_PLATFORMS = new Set<Platform>(["x", "instagram"]);
 
 export class ConfigError extends Error {
-  constructor(message) {
+  constructor(message: string) {
     super(message);
     this.name = "ConfigError";
   }
 }
 
-function positiveInt(env, name, fallback, { min = 1, max = Number.MAX_SAFE_INTEGER } = {}) {
+function positiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number, { min = 1, max = Number.MAX_SAFE_INTEGER }: { min?: number; max?: number } = {}): number {
   const raw = env[name];
   if (raw === undefined || raw === "") return fallback;
   const value = Number(raw);
@@ -17,7 +19,7 @@ function positiveInt(env, name, fallback, { min = 1, max = Number.MAX_SAFE_INTEG
   return value;
 }
 
-function parsePlatforms(raw) {
+function parsePlatforms(raw: string | undefined): Platform[] {
   const values = (raw || "x,instagram")
     .split(",")
     .map((value) => value.trim())
@@ -26,22 +28,22 @@ function parsePlatforms(raw) {
   if (values.length === 0) throw new ConfigError("ENABLED_PLATFORMS cannot be empty");
 
   for (const value of values) {
-    if (!SUPPORTED_PLATFORMS.has(value)) {
+    if (!SUPPORTED_PLATFORMS.has(value as Platform)) {
       throw new ConfigError("Unsupported platform in ENABLED_PLATFORMS: " + value);
     }
   }
-  return [...new Set(values)];
+  return [...new Set(values)] as Platform[];
 }
 
-function required(env, name) {
+function required(env: NodeJS.ProcessEnv, name: string): string {
   const value = env[name];
   if (!value || !value.trim()) throw new ConfigError(name + " is required");
   return value.trim();
 }
 
-export function loadConfig(env = process.env) {
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const publishMode = required(env, "PUBLISH_MODE");
-  if (!["dry-run", "live"].includes(publishMode)) {
+  if (publishMode !== "dry-run" && publishMode !== "live") {
     throw new ConfigError("PUBLISH_MODE must be dry-run or live");
   }
   if (publishMode === "dry-run" && env.APP_ENV !== "test") {
@@ -49,7 +51,7 @@ export function loadConfig(env = process.env) {
   }
 
   const enabledPlatforms = parsePlatforms(env.ENABLED_PLATFORMS);
-  const config = {
+  const config: AppConfig = {
     publishMode,
     enabledPlatforms,
     port: positiveInt(env, "PORT", 3000, { min: 1, max: 65535 }),

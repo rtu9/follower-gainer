@@ -1,11 +1,15 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { AppConfig, Job } from "./types.ts";
+import type { PublishStore } from "./store.ts";
+
 import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
-import { validatePost, ValidationError } from "./post.js";
-import { IdempotencyConflictError } from "./store.js";
+import { validatePost, ValidationError } from "./post.ts";
+import { IdempotencyConflictError } from "./store.ts";
 
 const MAX_BODY_BYTES = 256 * 1024;
 
-function json(res, status, body, headers = {}) {
+function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
@@ -17,7 +21,7 @@ function json(res, status, body, headers = {}) {
   res.end(payload);
 }
 
-function authorized(req, apiKey) {
+function authorized(req: IncomingMessage, apiKey: string | null): boolean {
   if (!apiKey) return true;
 
   const header = req.headers.authorization || "";
@@ -28,16 +32,14 @@ function authorized(req, apiKey) {
   return candidate.length === expected.length && timingSafeEqual(candidate, expected);
 }
 
-async function readJson(req) {
-  const chunks = [];
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
   let size = 0;
 
   for await (const chunk of req) {
     size += chunk.length;
     if (size > MAX_BODY_BYTES) {
-      const error = new Error("Request body is too large");
-      error.status = 413;
-      throw error;
+      throw Object.assign(new Error("Request body is too large"), { status: 413 });
     }
     chunks.push(chunk);
   }
@@ -47,13 +49,11 @@ async function readJson(req) {
   try {
     return JSON.parse(Buffer.concat(chunks).toString("utf8"));
   } catch {
-    const error = new Error("Request body must be valid JSON");
-    error.status = 400;
-    throw error;
+    throw Object.assign(new Error("Request body must be valid JSON"), { status: 400 });
   }
 }
 
-function publicJob(job) {
+function publicJob(job: Job) {
   return {
     id: job.id,
     status: job.status,
@@ -67,7 +67,7 @@ function publicJob(job) {
   };
 }
 
-export function createHttpServer({ config, store, worker }) {
+export function createHttpServer({ config, store, worker }: { config: Pick<AppConfig, "publishMode" | "enabledPlatforms" | "serviceApiKey">; store: PublishStore; worker: { kick(now?: number): Promise<boolean> } }) {
   return createServer(async (req, res) => {
     try {
       const url = new URL(req.url || "/", "http://localhost");
@@ -148,7 +148,7 @@ export function createHttpServer({ config, store, worker }) {
         });
       }
 
-      if (error && Number.isInteger(error.status)) {
+      if (error instanceof Error && "status" in error && typeof error.status === "number" && Number.isInteger(error.status)) {
         return json(res, error.status, {
           error: "bad_request",
           message: error.message

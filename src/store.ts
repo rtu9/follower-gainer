@@ -1,3 +1,5 @@
+import type { Job, JobStatus, Post, PublishResult } from "./types.ts";
+
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -10,34 +12,44 @@ export class IdempotencyConflictError extends Error {
   }
 }
 
-function payloadJson(post) {
+function payloadJson(post: Post): string {
   return JSON.stringify(post);
 }
 
-function payloadHash(post) {
+function payloadHash(post: Post): string {
   return createHash("sha256").update(payloadJson(post)).digest("hex");
 }
 
-function mapRow(row) {
+type DatabaseRow = {
+  id: string; idempotency_key: string; payload_hash: string; payload_json: string;
+  status: JobStatus; scheduled_at: number; next_attempt_at: number;
+  attempt_count: number; result_json: string | null; last_error: string | null;
+  created_at: number; updated_at: number;
+};
+
+function mapRow(row: unknown): Job | null {
   if (!row) return null;
+  const r = row as DatabaseRow;
   return {
-    id: row.id,
-    idempotencyKey: row.idempotency_key,
-    payloadHash: row.payload_hash,
-    post: JSON.parse(row.payload_json),
-    status: row.status,
-    scheduledAtMs: row.scheduled_at,
-    nextAttemptAtMs: row.next_attempt_at,
-    attemptCount: row.attempt_count,
-    result: row.result_json ? JSON.parse(row.result_json) : null,
-    lastError: row.last_error || null,
-    createdAtMs: row.created_at,
-    updatedAtMs: row.updated_at
+    id: r.id,
+    idempotencyKey: r.idempotency_key,
+    payloadHash: r.payload_hash,
+    post: JSON.parse(r.payload_json),
+    status: r.status,
+    scheduledAtMs: r.scheduled_at,
+    nextAttemptAtMs: r.next_attempt_at,
+    attemptCount: r.attempt_count,
+    result: r.result_json ? JSON.parse(r.result_json) : null,
+    lastError: r.last_error || null,
+    createdAtMs: r.created_at,
+    updatedAtMs: r.updated_at
   };
 }
 
 export class PublishStore {
-  constructor(filename) {
+  private readonly db: DatabaseSync;
+
+  constructor(filename: string) {
     if (filename !== ":memory:") mkdirSync(dirname(filename), { recursive: true });
 
     this.db = new DatabaseSync(filename);
@@ -64,18 +76,18 @@ export class PublishStore {
   }
 
   ping() {
-    return this.db.prepare("SELECT 1 AS ok").get().ok === 1;
+    return this.db.prepare("SELECT 1 AS ok").get()?.ok === 1;
   }
 
-  enqueue(idempotencyKey, post, now = Date.now()) {
+  enqueue(idempotencyKey: string, post: Post, now = Date.now()): { job: Job; created: boolean } {
     const hash = payloadHash(post);
     const existing = this.db
       .prepare("SELECT * FROM publish_jobs WHERE idempotency_key = ?")
-      .get(idempotencyKey);
+      .get(idempotencyKey) as DatabaseRow | undefined;
 
     if (existing) {
       if (existing.payload_hash !== hash) throw new IdempotencyConflictError();
-      return { job: mapRow(existing), created: false };
+      return { job: mapRow(existing)!, created: false };
     }
 
     const id = randomUUID();
@@ -98,14 +110,14 @@ export class PublishStore {
       now
     );
 
-    return { job: this.getById(id), created: true };
+    return { job: this.getById(id)!, created: true };
   }
 
-  getById(id) {
+  getById(id: string): Job | null {
     return mapRow(this.db.prepare("SELECT * FROM publish_jobs WHERE id = ?").get(id));
   }
 
-  claimNext(now = Date.now()) {
+  claimNext(now = Date.now()): Job | null {
     this.db.exec("BEGIN IMMEDIATE;");
     try {
       const row = this.db.prepare(`
@@ -115,7 +127,7 @@ export class PublishStore {
           AND next_attempt_at <= ?
         ORDER BY next_attempt_at ASC, created_at ASC
         LIMIT 1
-      `).get(now, now);
+      `).get(now, now) as DatabaseRow | undefined;
 
       if (!row) {
         this.db.exec("COMMIT;");
@@ -135,34 +147,34 @@ export class PublishStore {
     }
   }
 
-  markPublished(id, result, now = Date.now()) {
+  markPublished(id: string, result: PublishResult, now = Date.now()): Job {
     this.db.prepare(`
       UPDATE publish_jobs
       SET status = 'published', result_json = ?, last_error = NULL, updated_at = ?
       WHERE id = ?
     `).run(JSON.stringify(result), now, id);
-    return this.getById(id);
+    return this.getById(id)!;
   }
 
-  reschedule(id, message, nextAttemptAt, now = Date.now()) {
+  reschedule(id: string, message: string, nextAttemptAt: number, now = Date.now()): Job {
     this.db.prepare(`
       UPDATE publish_jobs
       SET status = 'queued', last_error = ?, next_attempt_at = ?, updated_at = ?
       WHERE id = ?
     `).run(message, nextAttemptAt, now, id);
-    return this.getById(id);
+    return this.getById(id)!;
   }
 
-  markFailed(id, message, now = Date.now()) {
+  markFailed(id: string, message: string, now = Date.now()): Job {
     this.db.prepare(`
       UPDATE publish_jobs
       SET status = 'failed', last_error = ?, updated_at = ?
       WHERE id = ?
     `).run(message, now, id);
-    return this.getById(id);
+    return this.getById(id)!;
   }
 
-  recoverStaleProcessing(cutoffMs, now = Date.now()) {
+  recoverStaleProcessing(cutoffMs: number, now = Date.now()): number {
     const result = this.db.prepare(`
       UPDATE publish_jobs
       SET status = 'failed', updated_at = ?,

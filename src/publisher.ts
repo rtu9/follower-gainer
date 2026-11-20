@@ -1,11 +1,21 @@
-function safeErrorMessage(error) {
+import type { PublisherAdapter } from "./types.ts";
+import type { PublishStore } from "./store.ts";
+
+function safeErrorMessage(error: unknown): string {
   if (!error) return "Unknown publish error";
-  if (error.name === "UpstreamError") return error.message;
+  if (error instanceof Error && error.name === "UpstreamError") return error.message;
   return "Publisher adapter failed";
 }
 
 export class PublisherWorker {
-  constructor({ store, adapters, maxAttempts, retryBaseDelayMs, logger = console }) {
+  readonly store: PublishStore;
+  readonly adapters: ReadonlyMap<string, PublisherAdapter>;
+  readonly maxAttempts: number;
+  readonly retryBaseDelayMs: number;
+  readonly logger: Pick<Console, "info" | "warn" | "error">;
+  private timer: NodeJS.Timeout | null;
+  private running: boolean;
+  constructor({ store, adapters, maxAttempts, retryBaseDelayMs, logger = console }: { store: PublishStore; adapters: ReadonlyMap<string, PublisherAdapter>; maxAttempts: number; retryBaseDelayMs: number; logger?: Pick<Console, "info" | "warn" | "error"> }) {
     this.store = store;
     this.adapters = adapters;
     this.maxAttempts = maxAttempts;
@@ -15,7 +25,7 @@ export class PublisherWorker {
     this.running = false;
   }
 
-  async processOne(now = Date.now()) {
+  async processOne(now = Date.now()): Promise<boolean> {
     const job = this.store.claimNext(now);
     if (!job) return false;
 
@@ -34,7 +44,7 @@ export class PublisherWorker {
         attempt: job.attemptCount
       });
     } catch (error) {
-      const retriable = Boolean(error && error.retriable);
+      const retriable = Boolean(error && typeof error === "object" && "retriable" in error && error.retriable);
       const message = safeErrorMessage(error);
 
       if (retriable && job.attemptCount < this.maxAttempts) {
@@ -62,7 +72,7 @@ export class PublisherWorker {
     return true;
   }
 
-  async kick(now = Date.now()) {
+  async kick(now = Date.now()): Promise<boolean> {
     if (this.running) return false;
     this.running = true;
 
@@ -73,7 +83,7 @@ export class PublisherWorker {
     }
   }
 
-  start(intervalMs) {
+  start(intervalMs: number): void {
     if (this.timer) return;
 
     this.timer = setInterval(() => {
@@ -85,7 +95,7 @@ export class PublisherWorker {
     this.timer.unref();
   }
 
-  stop() {
+  stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
   }

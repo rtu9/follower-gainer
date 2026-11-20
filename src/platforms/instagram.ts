@@ -1,15 +1,16 @@
-import { requestJson } from "../http-client.js";
+import type { Post, PublisherAdapter } from "../types.ts";
+import { requestJson } from "../http-client.ts";
 
-export function createInstagramAdapter(config, fetchImpl = fetch) {
+export function createInstagramAdapter(config: { apiBaseUrl: string; graphVersion: string | null; accountId: string | null; accessToken: string | null; requestTimeoutMs: number }, fetchImpl: typeof fetch = fetch): PublisherAdapter {
   const root =
     config.apiBaseUrl.replace(/\/$/, "") +
     "/" +
-    encodeURIComponent(config.graphVersion) +
+    encodeURIComponent(String(config.graphVersion)) +
     "/" +
-    encodeURIComponent(config.accountId);
+    encodeURIComponent(String(config.accountId));
 
   return {
-    async publish(post) {
+    async publish(post: Post) {
       const media = post.media[0];
       const createBody = new URLSearchParams({ image_url: media.url });
 
@@ -27,7 +28,7 @@ export function createInstagramAdapter(config, fetchImpl = fetch) {
           body: createBody.toString()
         },
         { timeoutMs: config.requestTimeoutMs, fetchImpl }
-      );
+      ) as { id?: unknown } | null;
 
       if (!container || !container.id) {
         throw new Error("Instagram container response did not contain an id");
@@ -45,7 +46,7 @@ export function createInstagramAdapter(config, fetchImpl = fetch) {
           body: publishBody.toString()
         },
         { timeoutMs: config.requestTimeoutMs, fetchImpl }
-      );
+      ) as { id?: unknown } | null;
 
       if (!published || !published.id) {
         throw new Error("Instagram publish response did not contain an id");

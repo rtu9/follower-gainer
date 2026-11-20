@@ -1,8 +1,8 @@
-import { loadConfig } from "./config.js";
-import { createAdapters } from "./platforms/index.js";
-import { PublisherWorker } from "./publisher.js";
-import { createHttpServer } from "./server.js";
-import { PublishStore } from "./store.js";
+import { loadConfig } from "./config.ts";
+import { createAdapters } from "./platforms/index.ts";
+import { PublisherWorker } from "./publisher.ts";
+import { createHttpServer } from "./server.ts";
+import { PublishStore } from "./store.ts";
 
 const config = loadConfig();
 const store = new PublishStore(config.sqlitePath);
@@ -31,7 +31,7 @@ server.listen(config.port, "0.0.0.0", () => {
 
 let shuttingDown = false;
 
-function shutdown(signal) {
+function shutdown(signal: string) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.info("shutdown_started", { signal });

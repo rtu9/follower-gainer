@@ -1,9 +1,10 @@
-import { createDryRunAdapter } from "./dry-run.js";
-import { createInstagramAdapter } from "./instagram.js";
-import { createXAdapter } from "./x.js";
+import type { AppConfig, Platform, PublisherAdapter } from "../types.ts";
+import { createDryRunAdapter } from "./dry-run.ts";
+import { createInstagramAdapter } from "./instagram.ts";
+import { createXAdapter } from "./x.ts";
 
-export function createAdapters(config, fetchImpl = fetch) {
-  const adapters = new Map();
+export function createAdapters(config: AppConfig, fetchImpl: typeof fetch = fetch): Map<Platform, PublisherAdapter> {
+  const adapters = new Map<Platform, PublisherAdapter>();
 
   for (const platform of config.enabledPlatforms) {
     if (config.publishMode === "dry-run") {
