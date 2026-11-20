@@ -8,9 +8,14 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "start": "node src/index.js",
-    "check": "node scripts/check.mjs",
-    "test": "node --test --test-reporter=spec",
-    "validate": "npm run check && npm test"
+    "start": "node --experimental-strip-types src/index.ts",
+    "check": "node --experimental-strip-types scripts/check.ts",
+    "typecheck": "tsc --project tsconfig.json --noEmit",
+    "test": "node --experimental-strip-types --test --test-reporter=spec test/*.test.ts",
+    "validate": "npm run check && npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "typescript": "^5.9.3"
   }
 }

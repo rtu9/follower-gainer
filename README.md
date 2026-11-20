@@ -42,7 +42,7 @@ set +a
 npm start
 ```
 
-The example config uses `APP_ENV=test` and `PUBLISH_MODE=dry-run`; it performs no external social-media writes and is for isolated testing only. Missing publish mode fails startup. No package installation is required because the service has no runtime or test dependencies outside Node.js.
+The example config uses `APP_ENV=test` and `PUBLISH_MODE=dry-run`; it performs no external social-media writes and is for isolated testing only. Missing publish mode fails startup. Install development dependencies with `npm install` to run TypeScript type checking and the full test suite. The production runtime still has no third-party runtime dependencies.
 
 Validate the repository with:
 
@@ -140,8 +140,12 @@ The current queue is designed for a **single service replica** using one local S
 
 ## CI and production boundary
 
-Run the syntax and behavioral checks locally with `npm run validate`. These tests do not require social-platform secrets and do not create real social posts. GitHub Actions is not a required validation path.
+Run the TypeScript-only source check, strict compiler type checking, and behavioral tests locally with `npm run validate`. These tests do not require social-platform secrets and do not create real social posts. GitHub Actions is not a required validation path.
 
 CI cannot prove that a particular production X or Instagram account has valid credentials, permissions, quota, account eligibility, or currently supported platform configuration. The first live deployment should therefore perform a controlled credentialed smoke post on the intended accounts and confirm the result before enabling automated scheduling at volume. Do not put those credentials into the repository to perform that check.
 
 See [SECURITY.md](SECURITY.md) for credential and data-handling guidance.
+
+## TypeScript migration status
+
+All first-party runtime modules, test modules, and repository validation scripts were converted from JavaScript to TypeScript on the dedicated migration branch. Node.js 24 executes erasable TypeScript directly, while `tsc` verifies strict types separately. The existing SQLite publishing semantics, per-request idempotency, fail-closed live configuration and reconciliation behavior are intentionally preserved. This migration is distinct from the unmerged Azure/Next.js feature branch and makes no claims about Azure deployment or provider acceptance. **Do not treat the migration as validated until strict typecheck, automated tests and a production-shaped container smoke have actually run and passed.**
