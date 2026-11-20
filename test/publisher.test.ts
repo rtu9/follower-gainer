@@ -1,3 +1,4 @@
+import type { PublisherAdapter } from "../src/types.ts";
 import type { Post } from "../src/types.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -24,8 +25,8 @@ test("worker publishes a queued job", async () => {
   const store = new PublishStore(":memory:");
   try {
     const { job } = store.enqueue("request-123", post(), 1000);
-    const adapters = new Map([
-      ["x", { publish: async () => ({ platform: "x", platformPostId: "42" }) }]
+    const adapters = new Map<string, PublisherAdapter>([
+      ["x", { publish: async () => ({ platform: "x" as const, platformPostId: "42" }) }]
     ]);
 
     const worker = new PublisherWorker({
@@ -49,7 +50,7 @@ test("retriable upstream failures are queued again", async () => {
   const store = new PublishStore(":memory:");
   try {
     const { job } = store.enqueue("request-123", post(), 1000);
-    const adapters = new Map([
+    const adapters = new Map<string, PublisherAdapter>([
       [
         "x",
         {
@@ -70,9 +71,9 @@ test("retriable upstream failures are queued again", async () => {
 
     await worker.processOne(Date.parse(job.post.scheduledAt!));
     const retry = store.getById(job.id);
-    assert.equal(retry.status, "queued");
-    assert.equal(retry.attemptCount, 1);
-    assert.equal(retry.lastError, "temporary");
+    assert.equal(retry?.status, "queued");
+    assert.equal(retry?.attemptCount, 1);
+    assert.equal(retry?.lastError, "temporary");
   } finally {
     store.close();
   }
@@ -82,7 +83,7 @@ test("non-retriable failures become terminal", async () => {
   const store = new PublishStore(":memory:");
   try {
     const { job } = store.enqueue("request-123", post(), 1000);
-    const adapters = new Map([
+    const adapters = new Map<string, PublisherAdapter>([
       [
         "x",
         {
@@ -120,14 +121,14 @@ test("kick prevents concurrent publish operations", async () => {
     store.enqueue("request-456", post(), 1000);
 
     let calls = 0;
-    const adapters = new Map([
+    const adapters = new Map<string, PublisherAdapter>([
       [
         "x",
         {
           publish: async () => {
             calls += 1;
             if (calls === 1) await gate;
-            return { platform: "x", platformPostId: String(calls) };
+            return { platform: "x" as const, platformPostId: String(calls) };
           }
         }
       ]
