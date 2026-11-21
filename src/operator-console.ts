@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { validatePost, ValidationError } from "./post.ts";
 import type { AppConfig, Job, Platform } from "./types.ts";
@@ -247,7 +247,7 @@ export async function handleOperatorConsole(
   <section><h2>Queue a publishing job</h2>
   <form action="/console/posts" method="post">
     ${csrfFields("/console/posts")}
-    <input type="hidden" name="requestKey" value="${randomBytes(16).toString("hex")}-request">
+    <input type="hidden" name="requestKey" value="${randomUUID()}">
     <label>Network <select name="platform">${options}</select></label>
     <label>Post text <textarea name="text" maxlength="3000" required></textarea></label>
     <label>Optional scheduled time (UTC ISO 8601) <input name="scheduledAt" placeholder="2026-12-01T10:00:00Z"></label>
