@@ -5,6 +5,7 @@ import type { PublishingStore } from "./store-port.ts";
 import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { validatePost, ValidationError } from "./post.ts";
+import { handleOperatorConsole } from "./operator-console.ts";
 import { IdempotencyConflictError, ReconciliationConflictError } from "./store.ts";
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -82,6 +83,11 @@ export function createHttpServer({ config, store, worker }: { config: Pick<AppCo
           status: ready ? "ready" : "not_ready",
           mode: config.publishMode
         });
+      }
+
+      if (url.pathname.startsWith("/console")) {
+        await handleOperatorConsole(req, res, { config, store, worker });
+        return;
       }
 
       if (!authorized(req, config.serviceApiKey)) {
