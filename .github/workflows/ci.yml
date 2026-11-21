@@ -44,7 +44,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          docker run --detach             --name follower-gainer-ci             --publish 127.0.0.1:3000:3000             follower-gainer:ci
+          docker run --detach             --name follower-gainer-ci             --publish 127.0.0.1:3000:3000             --env APP_ENV=test             --env PUBLISH_MODE=dry-run             follower-gainer:ci
 
           cleanup() {
             docker logs follower-gainer-ci || true
