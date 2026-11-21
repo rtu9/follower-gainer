@@ -8,11 +8,12 @@ type ConsoleConfig = Pick<AppConfig, "serviceApiKey" | "enabledPlatforms" | "pub
 const COOKIE = "fg_console_session";
 const MAX_FORM_BYTES = 16_384;
 const MAX_AGE_MS = 30 * 60_000;
+const HTML_ESCAPES: Record<string, string> = {
+  "&": "&amp;", "<": "&lt;", ">": "&gt;",
+  '"': "&quot;", "'": "&#39;",
+};
 function safe(text: unknown): string {
-  return String(text ?? "").replace(/[&<>"']/g, char => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;",
-    '"': "&quot;", "'": "&#39;",
-  })[char] ?? char);
+  return String(text ?? "").replace(/[&<>"']/g, char => HTML_ESCAPES[char] ?? char);
 }
 function signature(key: string, value: string): string {
   return createHmac("sha256", key).update(value).digest("hex");
