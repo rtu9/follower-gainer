@@ -56,6 +56,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     enabledPlatforms,
     port: positiveInt(env, "PORT", 3000, { min: 1, max: 65535 }),
     sqlitePath: env.SQLITE_PATH || ".data/follower-gainer.sqlite",
+    databaseUrl: env.DATABASE_URL?.trim() || null,
     workerIntervalMs: positiveInt(env, "WORKER_INTERVAL_MS", 1000, { min: 100, max: 60000 }),
     maxPublishAttempts: positiveInt(env, "MAX_PUBLISH_ATTEMPTS", 5, { min: 1, max: 20 }),
     retryBaseDelayMs: positiveInt(env, "RETRY_BASE_DELAY_MS", 1000, { min: 100, max: 60000 }),
@@ -85,7 +86,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       throw new ConfigError("SERVICE_API_KEY must be at least 32 characters in live mode");
     }
 
-    if (config.sqlitePath === ":memory:") {
+    if (env.APP_ENV === "production" && !config.databaseUrl)
+      throw new ConfigError("DATABASE_URL required for durable production publishing");
+    if (!config.databaseUrl && config.sqlitePath === ":memory:") {
       throw new ConfigError("SQLITE_PATH cannot be :memory: in live mode");
     }
 

@@ -3,9 +3,14 @@ import { createAdapters } from "./platforms/index.ts";
 import { PublisherWorker } from "./publisher.ts";
 import { createHttpServer } from "./server.ts";
 import { PublishStore } from "./store.ts";
+import { PgPublishStore } from "./pg-store.ts";
+import type { PublishingStore } from "./store-port.ts";
 
 const config = loadConfig();
-const store = new PublishStore(config.sqlitePath);
+const store: PublishingStore = config.databaseUrl
+  ? new PgPublishStore(config.databaseUrl)
+  : new PublishStore(config.sqlitePath);
+await store.ready?.();
 const adapters = createAdapters(config);
 const worker = new PublisherWorker({
   store,
@@ -16,7 +21,7 @@ const worker = new PublisherWorker({
 
 // This deployment supports a single replica. An interrupted write may already
 // have succeeded remotely, so require reconciliation instead of retrying it.
-store.recoverStaleProcessing(Date.now() + 1);
+await store.recoverStaleProcessing(Date.now() + 1);
 worker.start(config.workerIntervalMs);
 
 const server = createHttpServer({ config, store, worker });
@@ -38,8 +43,7 @@ function shutdown(signal: string) {
 
   worker.stop();
   server.close(() => {
-    store.close();
-    process.exit(0);
+    void Promise.resolve(store.close()).finally(() => process.exit(0));
   });
 
   setTimeout(() => process.exit(1), 10000).unref();

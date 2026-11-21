@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AppConfig, Job } from "./types.ts";
-import type { PublishStore } from "./store.ts";
+import type { PublishingStore } from "./store-port.ts";
 
 import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
@@ -67,7 +67,7 @@ function publicJob(job: Job) {
   };
 }
 
-export function createHttpServer({ config, store, worker }: { config: Pick<AppConfig, "publishMode" | "enabledPlatforms" | "serviceApiKey">; store: PublishStore; worker: { kick(now?: number): Promise<boolean> } }) {
+export function createHttpServer({ config, store, worker }: { config: Pick<AppConfig, "publishMode" | "enabledPlatforms" | "serviceApiKey">; store: PublishingStore; worker: { kick(now?: number): Promise<boolean> } }) {
   return createServer(async (req, res) => {
     try {
       const url = new URL(req.url || "/", "http://localhost");
@@ -77,7 +77,7 @@ export function createHttpServer({ config, store, worker }: { config: Pick<AppCo
       }
 
       if (req.method === "GET" && url.pathname === "/readyz") {
-        const ready = store.ping();
+        const ready = await store.ping();
         return json(res, ready ? 200 : 503, {
           status: ready ? "ready" : "not_ready",
           mode: config.publishMode
@@ -90,7 +90,7 @@ export function createHttpServer({ config, store, worker }: { config: Pick<AppCo
 
 
       if (req.method === "GET" && url.pathname === "/v1/posts/summary") {
-        return json(res, 200, store.publishingSummary());
+        return json(res, 200, await store.publishingSummary());
       }
 
       if (req.method === "GET" && url.pathname === "/v1/posts") {
@@ -105,7 +105,7 @@ export function createHttpServer({ config, store, worker }: { config: Pick<AppCo
           return json(res, 400, { error: "invalid_status" });
         }
         return json(res, 200, {
-          items: store.listRecent(Number(rawLimit), rawStatus as Job["status"] | undefined)
+          items: (await store.listRecent(Number(rawLimit), rawStatus as Job["status"] | undefined))
             .map(publicJob)
         });
       }
@@ -125,7 +125,7 @@ export function createHttpServer({ config, store, worker }: { config: Pick<AppCo
             !/^[A-Za-z0-9_:-]{3,256}$/.test(body.platformPostId)) {
           return json(res, 422, { error: "reconciliation_confirmation_required" });
         }
-        const job = store.reconcilePublished(reconciliation[1]!, body.platformPostId);
+        const job = await store.reconcilePublished(reconciliation[1]!, body.platformPostId);
         if (!job) return json(res, 404, { error: "not_found" });
         return json(res, 200, publicJob(job));
       }
@@ -153,7 +153,7 @@ export function createHttpServer({ config, store, worker }: { config: Pick<AppCo
           });
         }
 
-        const { job, created } = store.enqueue(idempotencyKey, post);
+        const { job, created } = await store.enqueue(idempotencyKey, post);
 
         if (job.scheduledAtMs <= Date.now() + 1000) {
           queueMicrotask(() => worker.kick().catch(() => {}));
@@ -169,7 +169,7 @@ export function createHttpServer({ config, store, worker }: { config: Pick<AppCo
         url.pathname.match(/^\/v1\/posts\/([0-9a-f-]+)$/i);
 
       if (match) {
-        const job = store.getById(match[1]);
+        const job = await store.getById(match[1]!);
         if (!job) return json(res, 404, { error: "not_found" });
         return json(res, 200, publicJob(job));
       }

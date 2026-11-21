@@ -1,5 +1,5 @@
 import type { PublisherAdapter } from "./types.ts";
-import type { PublishStore } from "./store.ts";
+import type { PublishingStore } from "./store-port.ts";
 
 function safeErrorMessage(error: unknown): string {
   if (!error) return "Unknown publish error";
@@ -8,14 +8,14 @@ function safeErrorMessage(error: unknown): string {
 }
 
 export class PublisherWorker {
-  readonly store: PublishStore;
+  readonly store: PublishingStore;
   readonly adapters: ReadonlyMap<string, PublisherAdapter>;
   readonly maxAttempts: number;
   readonly retryBaseDelayMs: number;
   readonly logger: Pick<Console, "info" | "warn" | "error">;
   private timer: NodeJS.Timeout | null;
   private running: boolean;
-  constructor({ store, adapters, maxAttempts, retryBaseDelayMs, logger = console }: { store: PublishStore; adapters: ReadonlyMap<string, PublisherAdapter>; maxAttempts: number; retryBaseDelayMs: number; logger?: Pick<Console, "info" | "warn" | "error"> }) {
+  constructor({ store, adapters, maxAttempts, retryBaseDelayMs, logger = console }: { store: PublishingStore; adapters: ReadonlyMap<string, PublisherAdapter>; maxAttempts: number; retryBaseDelayMs: number; logger?: Pick<Console, "info" | "warn" | "error"> }) {
     this.store = store;
     this.adapters = adapters;
     this.maxAttempts = maxAttempts;
@@ -26,18 +26,18 @@ export class PublisherWorker {
   }
 
   async processOne(now = Date.now()): Promise<boolean> {
-    const job = this.store.claimNext(now);
+    const job = await this.store.claimNext(now);
     if (!job) return false;
 
     const adapter = this.adapters.get(job.post.platform);
     if (!adapter) {
-      this.store.markFailed(job.id, "Platform is not enabled", now);
+      await this.store.markFailed(job.id, "Platform is not enabled", now);
       return true;
     }
 
     try {
       const result = await adapter.publish(job.post, job);
-      this.store.markPublished(job.id, result, Date.now());
+      await this.store.markPublished(job.id, result, Date.now());
       this.logger.info?.("publish_succeeded", {
         jobId: job.id,
         platform: job.post.platform,
@@ -52,7 +52,7 @@ export class PublisherWorker {
           this.retryBaseDelayMs * 2 ** Math.max(0, job.attemptCount - 1),
           60000
         );
-        this.store.reschedule(job.id, message, Date.now() + delay, Date.now());
+        await this.store.reschedule(job.id, message, Date.now() + delay, Date.now());
         this.logger.warn?.("publish_retry_scheduled", {
           jobId: job.id,
           platform: job.post.platform,
@@ -60,7 +60,7 @@ export class PublisherWorker {
           delayMs: delay
         });
       } else {
-        this.store.markFailed(job.id, message, Date.now());
+        await this.store.markFailed(job.id, message, Date.now());
         this.logger.error?.("publish_failed", {
           jobId: job.id,
           platform: job.post.platform,

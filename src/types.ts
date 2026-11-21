@@ -11,7 +11,7 @@ export type Job = {
 };
 export type PublisherAdapter = { publish(post: Post, job: Job): Promise<PublishResult> };
 export type AppConfig = {
-  publishMode: PublishMode; enabledPlatforms: Platform[]; port: number; sqlitePath: string;
+  publishMode: PublishMode; enabledPlatforms: Platform[]; port: number; sqlitePath: string; databaseUrl: string | null;
   workerIntervalMs: number; maxPublishAttempts: number; retryBaseDelayMs: number;
   requestTimeoutMs: number; serviceApiKey: string | null;
   x: { accessToken: string | null; apiBaseUrl: string };
