@@ -1,5 +1,5 @@
 import type { Post, PublisherAdapter } from "../types.ts";
-import { requestJson } from "../http-client.ts";
+import { requestJson, UpstreamError } from "../http-client.ts";
 
 export function createInstagramAdapter(config: { apiBaseUrl: string; graphVersion: string | null; accountId: string | null; accessToken: string | null; requestTimeoutMs: number }, fetchImpl: typeof fetch = fetch): PublisherAdapter {
   const root =
@@ -35,8 +35,13 @@ export function createInstagramAdapter(config: { apiBaseUrl: string; graphVersio
       }
 
       const publishBody = new URLSearchParams({ creation_id: String(container.id) });
-      const published = await requestJson(
-        root + "/media_publish",
+      // The media container already exists at this point. Re-running the
+      // entire adapter after a 429 could issue another container and publish
+      // the same post twice. All publish-step failures require reconciliation.
+      let published: { id?: unknown } | null;
+      try {
+        published = await requestJson(
+          root + "/media_publish",
         {
           method: "POST",
           headers: {
@@ -46,7 +51,16 @@ export function createInstagramAdapter(config: { apiBaseUrl: string; graphVersio
           body: publishBody.toString()
         },
         { timeoutMs: config.requestTimeoutMs, fetchImpl }
-      ) as { id?: unknown } | null;
+        ) as { id?: unknown } | null;
+      } catch (error) {
+        if (error instanceof UpstreamError) {
+          throw new UpstreamError(
+            "Instagram publish outcome requires manual reconciliation",
+            { status: error.status, retriable: false },
+          );
+        }
+        throw error;
+      }
 
       if (!published || !published.id) {
         throw new Error("Instagram publish response did not contain an id");

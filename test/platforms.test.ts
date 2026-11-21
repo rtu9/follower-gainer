@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createInstagramAdapter } from "../src/platforms/instagram.ts";
 import { createXAdapter } from "../src/platforms/x.ts";
+import { UpstreamError } from "../src/http-client.ts";
 
 function jsonResponse(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), {
@@ -84,4 +85,38 @@ test("Instagram adapter creates and publishes an image container", async () => {
     calls[1].url,
     "https://graph.example.test/v-test/acct-1/media_publish"
   );
+});
+
+test("Instagram publish-step rate limit is not blindly retried after container creation", async () => {
+  let requests = 0;
+  const fetchImpl: typeof fetch = async () => {
+    requests += 1;
+    if (requests === 1) return jsonResponse({ id: "container-maybe-posted" });
+    return jsonResponse({ error: "rate_limited" }, 429);
+  };
+  const adapter = createInstagramAdapter({
+    apiBaseUrl: "https://graph.example.test",
+    graphVersion: "v25.0",
+    accountId: "account-1",
+    accessToken: "test-token",
+    requestTimeoutMs: 1000
+  }, fetchImpl);
+  const post: Post = {
+    platform: "instagram",
+    text: "single-image caption",
+    media: [{ type: "image", url: "https://cdn.example.test/picture.png", altText: "picture" }],
+    scheduledAt: null
+  };
+
+  await assert.rejects(
+    () => adapter.publish(post, jobFor(post)),
+    (error: unknown) => {
+      assert.ok(error instanceof UpstreamError);
+      assert.equal(error.status, 429);
+      assert.equal(error.retriable, false);
+      assert.match(error.message, /manual reconciliation/);
+      return true;
+    }
+  );
+  assert.equal(requests, 2);
 });
