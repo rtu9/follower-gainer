@@ -199,6 +199,41 @@ export class PublishStore {
   }
 
 
+
+  /**
+   * Ground dashboard counters in persisted jobs, not guessed followers,
+   * reach, engagement or provider analytics.
+   */
+  publishingSummary(): {
+    total: number;
+    byStatus: Record<JobStatus, number>;
+    byPlatform: Record<string, number>;
+  } {
+    const byStatus: Record<JobStatus, number> = {
+      queued: 0, processing: 0, published: 0, failed: 0
+    };
+    const byPlatform: Record<string, number> = Object.create(null);
+    const statuses = this.db.prepare(
+      "SELECT status, COUNT(*) AS count FROM publish_jobs GROUP BY status"
+    ).all() as Array<{ status: JobStatus; count: number }>;
+    for (const row of statuses) {
+      if (Object.prototype.hasOwnProperty.call(byStatus, row.status)) {
+        byStatus[row.status] = Number(row.count);
+      }
+    }
+    const platforms = this.db.prepare(
+      "SELECT json_extract(payload_json, '$.platform') AS platform, COUNT(*) AS count " +
+      "FROM publish_jobs GROUP BY json_extract(payload_json, '$.platform')"
+    ).all() as Array<{ platform: string | null; count: number }>;
+    for (const row of platforms) {
+      if (typeof row.platform === "string" && /^[a-z]+$/.test(row.platform)) {
+        byPlatform[row.platform] = Number(row.count);
+      }
+    }
+    const total = Object.values(byStatus).reduce((sum, count) => sum + count, 0);
+    return { total, byStatus, byPlatform };
+  }
+
   /** Bounded, newest-first job history for an authenticated service dashboard. */
   listRecent(limit: number, status?: JobStatus): Job[] {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {

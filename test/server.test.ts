@@ -161,3 +161,22 @@ test("only authenticated confirmed reconciliation marks an uncertain job publish
     assert.equal(repeated.status, 200);
   });
 });
+
+test("publishing summary is authenticated, excludes post text and counts actual jobs", async () => {
+  await withServer(async ({ base, store }) => {
+    store.enqueue("summary-key-001", {
+      platform: "x", text: "secret draft body",
+      media: [], scheduledAt: null,
+    });
+    const anonymous = await fetch(base + "/v1/posts/summary");
+    assert.equal(anonymous.status, 401);
+    const response = await fetch(base + "/v1/posts/summary", {
+      headers: { authorization: "Bearer test-api-key" }
+    });
+    assert.equal(response.status, 200);
+    const result = await response.json() as { total: number; byStatus: { queued: number } };
+    assert.equal(result.total, 1);
+    assert.equal(result.byStatus.queued, 1);
+    assert.equal(JSON.stringify(result).includes("secret draft body"), false);
+  });
+});

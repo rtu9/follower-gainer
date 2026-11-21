@@ -113,3 +113,19 @@ test("explicit reconciliation only accepts failed jobs and is idempotent", () =>
     assert.equal(store.claimNext(4000), null);
   } finally { store.close(); }
 });
+
+test("publishing summary exposes only persisted service counts, never imagined analytics", () => {
+  const store = new PublishStore(":memory:");
+  try {
+    const first = store.enqueue("summary-req-001", samplePost(), 1000);
+    store.enqueue("summary-req-002", samplePost("another"), 2000);
+    store.markFailed(first.job.id, "uncertain", 3000);
+    const summary = store.publishingSummary();
+    assert.equal(summary.total, 2);
+    assert.deepEqual(summary.byStatus, {
+      queued: 1, processing: 0, published: 0, failed: 1
+    });
+    assert.equal(summary.byPlatform.x, 2);
+    assert.equal(JSON.stringify(summary).includes("followerCount"), false);
+  } finally { store.close(); }
+});

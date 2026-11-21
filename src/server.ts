@@ -89,6 +89,10 @@ export function createHttpServer({ config, store, worker }: { config: Pick<AppCo
       }
 
 
+      if (req.method === "GET" && url.pathname === "/v1/posts/summary") {
+        return json(res, 200, store.publishingSummary());
+      }
+
       if (req.method === "GET" && url.pathname === "/v1/posts") {
         const rawLimit = url.searchParams.get("limit") || "20";
         if (!/^[1-9][0-9]{0,2}$/.test(rawLimit) ||
