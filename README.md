@@ -1,6 +1,6 @@
 # Follower Gainer
 
-A production-oriented publisher for **normal social-media posts**: text and feed-style media posts for networks such as X/Twitter and Instagram.
+A production-oriented publisher for **normal social-media posts**: text and feed-style media posts for networks such as X/Twitter, Instagram and LinkedIn.
 
 This repository intentionally excludes YouTube, TikTok, short-form-video generation, and creator-platform content-generation workflows.
 
@@ -10,8 +10,9 @@ This repository intentionally excludes YouTube, TikTok, short-form-video generat
 | --- | --- | --- | --- |
 | X/Twitter | Yes | Not yet | Yes |
 | Instagram | Caption + one image | Yes | Yes |
+| LinkedIn | Text only | Not yet | Yes |
 
-X media upload is intentionally rejected until its upload flow is implemented and tested. Instagram currently supports one remotely accessible HTTPS image per post, and supplied image alt text is forwarded to the publishing API. The adapter design is intentionally small so additional normal social networks can be added without changing the queue or API.
+X and LinkedIn media upload are intentionally rejected until their upload flows are implemented and tested. Instagram currently supports one remotely accessible HTTPS image per post, and supplied image alt text is forwarded to the publishing API. The adapter design is intentionally small so additional normal social networks can be added without changing the queue or API.
 
 ## Safety and reliability baseline
 
@@ -24,6 +25,7 @@ X media upload is intentionally rejected until its upload flow is implemented an
 - scheduled jobs survive process restarts;
 - interrupted in-flight jobs require reconciliation against the platform and are not automatically repeated;
 - Instagram two-step publishing never blindly retries a failed or rate-limited media_publish call after the media container is created;
+- LinkedIn posts never automatically retry an ambiguous write and require a confirmed X-RestLi-Id response header;
 - rate-limit responses can retry with bounded exponential backoff;
 - ambiguous write failures such as network timeouts and generic server errors are not blindly retried, reducing duplicate-post risk on platforms without a documented write-idempotency key;
 - immediate publish triggers are serialized so request bursts do not create unbounded concurrent platform writes;
@@ -119,6 +121,19 @@ META_GRAPH_VERSION=v25.0
 ```
 
 The Graph API version is intentionally not hard-coded so an expired/stale platform version cannot silently remain in production.
+
+For approved LinkedIn member or organization posting, explicitly configure the bearer token with the appropriate `w_member_social` or `w_organization_social` scope, an authorized author URN, and a currently supported marketing API version:
+
+```text
+PUBLISH_MODE=live
+ENABLED_PLATFORMS=linkedin
+SERVICE_API_KEY=<32+ random characters>
+LINKEDIN_ACCESS_TOKEN=...
+LINKEDIN_AUTHOR_URN=urn:li:person:member-id
+LINKEDIN_VERSION=202609
+```
+
+LinkedIn API approval, role and version eligibility remain external release gates. The adapter only supports text posts and does not bypass LinkedIn permissions. It accepts a post as successful only when the Posts API returns an `X-RestLi-Id` header.
 
 ## Container
 

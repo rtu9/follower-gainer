@@ -93,3 +93,29 @@ test("unknown platforms are rejected", () => {
     /Unsupported platform/
   );
 });
+
+test("live LinkedIn requires explicit permissions, author URN and API version", () => {
+  const common = {
+    PUBLISH_MODE: "live",
+    ENABLED_PLATFORMS: "linkedin",
+    SERVICE_API_KEY: STRONG_KEY,
+  };
+  assert.throws(() => loadConfig(common), /LINKEDIN_ACCESS_TOKEN/);
+  assert.throws(() => loadConfig({ ...common, LINKEDIN_ACCESS_TOKEN: "token" }), /LINKEDIN_AUTHOR_URN/);
+  assert.throws(() => loadConfig({
+    ...common, LINKEDIN_ACCESS_TOKEN: "token",
+    LINKEDIN_AUTHOR_URN: "tenant-supplied", LINKEDIN_VERSION: "202609"
+  }), /LINKEDIN_AUTHOR_URN/);
+  assert.throws(() => loadConfig({
+    ...common, LINKEDIN_ACCESS_TOKEN: "token",
+    LINKEDIN_AUTHOR_URN: "urn:li:person:member123",
+    LINKEDIN_VERSION: "latest"
+  }), /LINKEDIN_VERSION/);
+  const config = loadConfig({
+    ...common, LINKEDIN_ACCESS_TOKEN: "member-token",
+    LINKEDIN_AUTHOR_URN: "urn:li:person:member123",
+    LINKEDIN_VERSION: "202609"
+  });
+  assert.deepEqual(config.enabledPlatforms, ["linkedin"]);
+  assert.equal(config.linkedin.apiVersion, "202609");
+});

@@ -97,3 +97,14 @@ test("scheduled posts cannot be more than a year ahead", () => {
     /365 days/
   );
 });
+
+test("LinkedIn text-only post is accepted and unsupported media is rejected", () => {
+  const validated = validatePost({ platform: "linkedin", text: "A professional update" }, NOW);
+  assert.equal(validated.platform, "linkedin");
+  assert.equal(validated.media.length, 0);
+  assert.throws(() => validatePost({ platform: "linkedin", text: "  " }, NOW), /require text/);
+  assert.throws(() => validatePost({ platform: "linkedin", text: "x".repeat(3001) }, NOW), /3000/);
+  assert.throws(() => validatePost({
+    platform: "linkedin", text: "hello", media: [{ url: "https://example.test/image.png" }]
+  }, NOW), /not implemented/);
+});

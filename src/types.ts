@@ -1,4 +1,4 @@
-export type Platform = "x" | "instagram";
+export type Platform = "x" | "instagram" | "linkedin";
 export type PublishMode = "dry-run" | "live";
 export type PostMedia = { type: "image"; url: string; altText: string };
 export type Post = Readonly<{ platform: Platform; text: string; media: PostMedia[]; scheduledAt: string | null }>;
@@ -16,4 +16,5 @@ export type AppConfig = {
   requestTimeoutMs: number; serviceApiKey: string | null;
   x: { accessToken: string | null; apiBaseUrl: string };
   instagram: { accessToken: string | null; accountId: string | null; graphVersion: string | null; apiBaseUrl: string };
+  linkedin: { accessToken: string | null; authorUrn: string | null; apiVersion: string | null; apiBaseUrl: string };
 };

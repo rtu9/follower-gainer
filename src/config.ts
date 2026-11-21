@@ -1,6 +1,6 @@
 import type { AppConfig, Platform } from "./types.ts";
 
-const SUPPORTED_PLATFORMS = new Set<Platform>(["x", "instagram"]);
+const SUPPORTED_PLATFORMS = new Set<Platform>(["x", "instagram", "linkedin"]);
 
 export class ConfigError extends Error {
   constructor(message: string) {
@@ -70,6 +70,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       accountId: env.INSTAGRAM_ACCOUNT_ID || null,
       graphVersion: env.META_GRAPH_VERSION || null,
       apiBaseUrl: env.META_GRAPH_API_BASE_URL || "https://graph.facebook.com"
+    },
+    linkedin: {
+      accessToken: env.LINKEDIN_ACCESS_TOKEN || null,
+      authorUrn: env.LINKEDIN_AUTHOR_URN || null,
+      apiVersion: env.LINKEDIN_VERSION || null,
+      apiBaseUrl: env.LINKEDIN_API_BASE_URL || "https://api.linkedin.com"
     }
   };
 
@@ -85,6 +91,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
     if (enabledPlatforms.includes("x")) {
       config.x.accessToken = required(env, "X_USER_ACCESS_TOKEN");
+    }
+
+    if (enabledPlatforms.includes("linkedin")) {
+      config.linkedin.accessToken = required(env, "LINKEDIN_ACCESS_TOKEN");
+      config.linkedin.authorUrn = required(env, "LINKEDIN_AUTHOR_URN");
+      config.linkedin.apiVersion = required(env, "LINKEDIN_VERSION");
+      if (!/^urn:li:(person|organization):[A-Za-z0-9_-]+$/.test(config.linkedin.authorUrn)) {
+        throw new ConfigError("LINKEDIN_AUTHOR_URN must be a member or organization URN");
+      }
+      if (!/^20\d{4}$/.test(config.linkedin.apiVersion)) {
+        throw new ConfigError("LINKEDIN_VERSION must be YYYYMM");
+      }
     }
 
     if (enabledPlatforms.includes("instagram")) {

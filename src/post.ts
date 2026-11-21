@@ -42,8 +42,8 @@ export function validatePost(input: unknown, now = Date.now()): Post {
 
   const raw = input as Record<string, unknown>;
   const platform = raw.platform;
-  if (platform !== "x" && platform !== "instagram") {
-    throw new ValidationError("platform must be x or instagram");
+  if (platform !== "x" && platform !== "instagram" && platform !== "linkedin") {
+    throw new ValidationError("platform must be x, instagram or linkedin");
   }
 
   const text = raw.text === undefined ? "" : raw.text;
@@ -75,6 +75,14 @@ export function validatePost(input: unknown, now = Date.now()): Post {
     }
     if (media.length > 0) {
       throw new ValidationError("X media upload is not implemented yet; use a text post");
+    }
+  }
+
+  if (platform === "linkedin") {
+    if (text.trim().length === 0) throw new ValidationError("LinkedIn posts require text");
+    if (text.length > 3000) throw new ValidationError("LinkedIn text posts are limited to 3000 characters");
+    if (media.length > 0) {
+      throw new ValidationError("LinkedIn media upload is not implemented yet; use a text post");
     }
   }
 

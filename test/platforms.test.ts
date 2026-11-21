@@ -4,6 +4,7 @@ import test from "node:test";
 import { createInstagramAdapter } from "../src/platforms/instagram.ts";
 import { createXAdapter } from "../src/platforms/x.ts";
 import { UpstreamError } from "../src/http-client.ts";
+import { createLinkedInAdapter } from "../src/platforms/linkedin.ts";
 
 function jsonResponse(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), {
@@ -119,4 +120,50 @@ test("Instagram publish-step rate limit is not blindly retried after container c
     }
   );
   assert.equal(requests, 2);
+});
+
+test("LinkedIn text-only publishing requires confirmed X-RestLi-Id even with empty response body", async () => {
+  const calls: Array<{ url: string; headers: Headers; body: Record<string, unknown> }> = [];
+  const adapter = createLinkedInAdapter({
+    apiBaseUrl: "https://api.linkedin.test", apiVersion: "202609",
+    authorUrn: "urn:li:person:member123", accessToken: "member-token",
+    requestTimeoutMs: 1000
+  }, async (url, options) => {
+    calls.push({
+      url: String(url),
+      headers: new Headers(options?.headers),
+      body: JSON.parse(String(options?.body)) as Record<string, unknown>
+    });
+    return new Response(null, { status: 201, headers: { "x-restli-id": "urn:li:share:123456" } });
+  });
+  const post: Post = { platform: "linkedin", text: "professional update", media: [], scheduledAt: null };
+  const result = await adapter.publish(post, jobFor(post));
+  assert.equal(result.platformPostId, "urn:li:share:123456");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.url, "https://api.linkedin.test/rest/posts");
+  assert.equal(calls[0]!.headers.get("linkedin-version"), "202609");
+  assert.equal(calls[0]!.headers.get("authorization"), "Bearer member-token");
+  assert.equal(calls[0]!.headers.get("x-restli-protocol-version"), "2.0.0");
+  assert.equal(calls[0]!.body.author, "urn:li:person:member123");
+  assert.equal(calls[0]!.body.lifecycleState, "PUBLISHED");
+});
+
+test("LinkedIn errors and missing confirmation never allow blind retries", async () => {
+  const config = {
+    apiBaseUrl: "https://api.linkedin.test", apiVersion: "202609",
+    authorUrn: "urn:li:person:member123", accessToken: "member-token",
+    requestTimeoutMs: 1000
+  };
+  const post: Post = { platform: "linkedin", text: "professional update", media: [], scheduledAt: null };
+  for (const response of [
+    new Response(null, { status: 429 }),
+    new Response(null, { status: 201 })
+  ]) {
+    const adapter = createLinkedInAdapter(config, async () => response);
+    await assert.rejects(() => adapter.publish(post, jobFor(post)), (error: unknown) => {
+      assert.ok(error instanceof UpstreamError);
+      assert.equal(error.retriable, false);
+      return true;
+    });
+  }
 });
