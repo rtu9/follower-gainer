@@ -19,9 +19,11 @@ const worker = new PublisherWorker({
   retryBaseDelayMs: config.retryBaseDelayMs
 });
 
-// This deployment supports a single replica. An interrupted write may already
-// have succeeded remotely, so require reconciliation instead of retrying it.
-await store.recoverStaleProcessing(Date.now() + 1);
+// Only retire genuinely stale claims. Marking all processing rows as failed
+// at startup would race with workers on OTHER healthy PostgreSQL replicas.
+// A possibly accepted remote write is never automatically requeued.
+const staleBefore = Date.now() - Math.max(2 * config.requestTimeoutMs, 60_000);
+await store.recoverStaleProcessing(staleBefore);
 worker.start(config.workerIntervalMs);
 
 const server = createHttpServer({ config, store, worker });
