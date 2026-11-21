@@ -5,7 +5,7 @@ import type { PublishStore } from "./store.ts";
 import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { validatePost, ValidationError } from "./post.ts";
-import { IdempotencyConflictError } from "./store.ts";
+import { IdempotencyConflictError, ReconciliationConflictError } from "./store.ts";
 
 const MAX_BODY_BYTES = 256 * 1024;
 
@@ -88,6 +88,44 @@ export function createHttpServer({ config, store, worker }: { config: Pick<AppCo
         return json(res, 401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
       }
 
+
+      if (req.method === "GET" && url.pathname === "/v1/posts") {
+        const rawLimit = url.searchParams.get("limit") || "20";
+        if (!/^[1-9][0-9]{0,2}$/.test(rawLimit) ||
+            Number(rawLimit) > 100) {
+          return json(res, 400, { error: "invalid_limit" });
+        }
+        const rawStatus = url.searchParams.get("status");
+        if (rawStatus &&
+            !["queued", "processing", "published", "failed"].includes(rawStatus)) {
+          return json(res, 400, { error: "invalid_status" });
+        }
+        return json(res, 200, {
+          items: store.listRecent(Number(rawLimit), rawStatus as Job["status"] | undefined)
+            .map(publicJob)
+        });
+      }
+
+      const reconciliation = req.method === "POST" &&
+        url.pathname.match(/^\/v1\/posts\/([0-9a-f-]+)\/reconcile$/i);
+      if (reconciliation) {
+        const data = await readJson(req);
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+          return json(res, 400, { error: "invalid_reconciliation" });
+        }
+        const body = data as Record<string, unknown>;
+        // Caller is an authenticated operator explicitly attesting remote
+        // publication, not a request to retry uncertain social writes.
+        if (body.confirmed !== true ||
+            typeof body.platformPostId !== "string" ||
+            !/^[A-Za-z0-9_:-]{3,256}$/.test(body.platformPostId)) {
+          return json(res, 422, { error: "reconciliation_confirmation_required" });
+        }
+        const job = store.reconcilePublished(reconciliation[1]!, body.platformPostId);
+        if (!job) return json(res, 404, { error: "not_found" });
+        return json(res, 200, publicJob(job));
+      }
+
       if (req.method === "POST" && url.pathname === "/v1/posts") {
         const idempotencyKey = req.headers["idempotency-key"];
         if (
@@ -139,6 +177,10 @@ export function createHttpServer({ config, store, worker }: { config: Pick<AppCo
           error: "invalid_post",
           message: error.message
         });
+      }
+
+      if (error instanceof ReconciliationConflictError) {
+        return json(res, 409, { error: "reconciliation_conflict" });
       }
 
       if (error instanceof IdempotencyConflictError) {

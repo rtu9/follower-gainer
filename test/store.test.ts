@@ -83,3 +83,33 @@ test("interrupted processing is failed for reconciliation rather than retried", 
     store.close();
   }
 });
+
+test("bounded recent job listing filters state without exposing the content in the API", () => {
+  const store = new PublishStore(":memory:");
+  try {
+    const first = store.enqueue("list-request-001", samplePost("one"), 1000);
+    const second = store.enqueue("list-request-002", samplePost("two"), 2000);
+    store.markFailed(first.job.id, "Remote outcome unclear", 3000);
+    assert.deepEqual(store.listRecent(1).map(j => j.id), [second.job.id]);
+    assert.deepEqual(store.listRecent(10, "failed").map(j => j.id), [first.job.id]);
+    assert.throws(() => store.listRecent(101), /limit/);
+  } finally { store.close(); }
+});
+
+test("explicit reconciliation only accepts failed jobs and is idempotent", () => {
+  const store = new PublishStore(":memory:");
+  try {
+    const { job } = store.enqueue("reconcile-request-001", samplePost(), 1000);
+    assert.throws(() => store.reconcilePublished(job.id, "post-123"), /current state/);
+    store.markFailed(job.id, "Publishing was interrupted", 2000);
+    assert.throws(() => store.reconcilePublished(job.id, "bad id"), /invalid_platform_post_id/);
+    const confirmed = store.reconcilePublished(job.id, "urn:li:share:123456", 3000);
+    assert.equal(confirmed?.status, "published");
+    assert.equal(confirmed?.result?.platformPostId, "urn:li:share:123456");
+    assert.equal(confirmed?.result?.reconciled, true);
+    assert.equal(store.reconcilePublished(job.id, "urn:li:share:123456")?.id, job.id);
+    assert.throws(() => store.reconcilePublished(job.id, "post-different"), /current state/);
+    assert.equal(store.reconcilePublished("00000000-0000-4000-8000-000000000000", "post-123"), null);
+    assert.equal(store.claimNext(4000), null);
+  } finally { store.close(); }
+});

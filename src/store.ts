@@ -5,6 +5,13 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+export class ReconciliationConflictError extends Error {
+  constructor() {
+    super("Job cannot be reconciled as published in its current state");
+    this.name = "ReconciliationConflictError";
+  }
+}
+
 export class IdempotencyConflictError extends Error {
   constructor() {
     super("Idempotency key was already used for a different post");
@@ -72,6 +79,13 @@ export class PublishStore {
       );
       CREATE INDEX IF NOT EXISTS publish_jobs_due
       ON publish_jobs(status, next_attempt_at, scheduled_at);
+      CREATE INDEX IF NOT EXISTS publish_jobs_recent
+      ON publish_jobs(created_at DESC, id DESC);
+      CREATE TABLE IF NOT EXISTS publish_reconciliations (
+        job_id TEXT PRIMARY KEY REFERENCES publish_jobs(id),
+        platform_post_id TEXT NOT NULL,
+        confirmed_at INTEGER NOT NULL
+      );
     `);
   }
 
@@ -182,6 +196,71 @@ export class PublishStore {
       WHERE status = 'processing' AND updated_at < ?
     `).run(now, cutoffMs);
     return Number(result.changes);
+  }
+
+
+  /** Bounded, newest-first job history for an authenticated service dashboard. */
+  listRecent(limit: number, status?: JobStatus): Job[] {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      throw new RangeError("limit must be between 1 and 100");
+    }
+    const rows = status
+      ? this.db.prepare(`
+          SELECT * FROM publish_jobs WHERE status = ?
+          ORDER BY created_at DESC, id DESC LIMIT ?
+        `).all(status, limit)
+      : this.db.prepare(`
+          SELECT * FROM publish_jobs
+          ORDER BY created_at DESC, id DESC LIMIT ?
+        `).all(limit);
+    return rows.map((row) => mapRow(row)!);
+  }
+
+  /**
+   * An operator must independently verify the remote post before attesting
+   * its ID. This never republishes content or requeues an uncertain write.
+   * The state change and its audit record are committed atomically.
+   */
+  reconcilePublished(id: string, platformPostId: string, now = Date.now()): Job | null {
+    if (typeof platformPostId !== "string" ||
+        !/^[A-Za-z0-9_:-]{3,256}$/.test(platformPostId)) {
+      throw new RangeError("invalid_platform_post_id");
+    }
+    this.db.exec("BEGIN IMMEDIATE;");
+    try {
+      const previous = this.getById(id);
+      if (!previous) {
+        this.db.exec("COMMIT;");
+        return null;
+      }
+      if (previous.status === "published" &&
+          previous.result?.reconciled === true &&
+          previous.result.platformPostId === platformPostId) {
+        this.db.exec("COMMIT;");
+        return previous;
+      }
+      if (previous.status !== "failed") throw new ReconciliationConflictError();
+      const result: PublishResult = {
+        platform: previous.post.platform,
+        platformPostId,
+        reconciled: true
+      };
+      const changed = this.db.prepare(`
+        UPDATE publish_jobs SET status = 'published', result_json = ?,
+          last_error = NULL, updated_at = ?
+        WHERE id = ? AND status = 'failed'
+      `).run(JSON.stringify(result), now, id);
+      if (Number(changed.changes) !== 1) throw new ReconciliationConflictError();
+      this.db.prepare(`
+        INSERT INTO publish_reconciliations (job_id, platform_post_id, confirmed_at)
+        VALUES (?, ?, ?)
+      `).run(id, platformPostId, now);
+      this.db.exec("COMMIT;");
+      return this.getById(id);
+    } catch (error) {
+      this.db.exec("ROLLBACK;");
+      throw error;
+    }
   }
 
   close() {
