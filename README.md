@@ -45,7 +45,7 @@ set +a
 npm start
 ```
 
-The example config uses `APP_ENV=test` and `PUBLISH_MODE=dry-run`; it performs no external social-media writes and is for isolated testing only. Missing publish mode fails startup. Install development dependencies with `npm install` to run TypeScript type checking and the full test suite. The production runtime still has no third-party runtime dependencies.
+The example config uses `APP_ENV=test` and `PUBLISH_MODE=dry-run`; it performs no external social-media writes and is for isolated testing only. Missing publish mode fails startup. Install development dependencies with `npm install` to run TypeScript type checking and the full test suite. Production now includes the pinned PostgreSQL driver; use `npm ci` to install from the committed lockfile.
 
 Validate the repository with:
 
@@ -148,11 +148,17 @@ docker run --rm -p 3000:3000 \
   follower-gainer
 ```
 
-The image runs as a non-root user and includes a readiness-based Docker health check. In production, mount durable storage at `/app/data` or set `SQLITE_PATH` to another persistent location.
+The image runs as a non-root user and includes a readiness-based Docker health check. In production, configure the shared PostgreSQL `DATABASE_URL`. The SQLite data volume in the test example is only for isolated development.
 
-### SQLite deployment constraint
+### Durable PostgreSQL production deployment
 
-The current queue is designed for a **single service replica** using one local SQLite database. Do not run multiple independent replicas against separate database files and expect global idempotency or scheduling guarantees. A future multi-replica deployment should replace the store with a shared transactional database/queue before horizontal scaling.
+Production mode (`APP_ENV=production`, `PUBLISH_MODE=live`) requires a shared PostgreSQL `DATABASE_URL`. Apply `db/migrations/001_publishing.sql` with a dedicated migration role before starting the service. PostgreSQL provides an atomic queue claim, cross-replica idempotency keys, failed-claim reconciliation, history, and accurate job totals. Keep database credentials, social tokens and the service API key in a secret manager; only connect to remote PostgreSQL with verified TLS.
+
+SQLite remains a supported **single-instance development adapter**. Do not use separate SQLite files for multiple replicas or run multiple live workers against disconnected stores. Never automatically replay a job after an ambiguous remote publishing error.
+
+The operator console is available at `/console`: sign in with the service API key, queue an approved post, inspect persisted activity, and manually attest a remote result after verifying the social platform. Its short-lived signed HTTP-only session is intentionally a **single-operator** mechanism. It is not Better Auth multi-user account management and does not manage per-user OAuth tokens.
+
+The Dockerfile installs the pinned runtime dependencies with `npm ci --omit=dev`. For local Docker smoke runs, override `APP_ENV=test` and `PUBLISH_MODE=dry-run`; for production set `DATABASE_URL` and all authorized platform credentials. A separate Azure/Next.js feature branch is not automatically merged; multi-account OAuth and interactive user dashboards remain a separate integration requirement.
 
 ## CI and production boundary
 

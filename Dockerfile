@@ -1,12 +1,15 @@
 FROM node:24-bookworm-slim
 
 ENV NODE_ENV=production \
+    APP_ENV=production \
     PORT=3000 \
     SQLITE_PATH=/app/data/follower-gainer.sqlite
 
 WORKDIR /app
 
-COPY --chown=node:node package.json ./
+COPY --chown=node:node package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
+    && npm cache clean --force
 COPY --chown=node:node src ./src
 
 RUN mkdir -p /app/data && chown -R node:node /app
