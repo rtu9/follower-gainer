@@ -2,6 +2,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { validatePost, ValidationError } from "./post.ts";
 import {
+  beginSocialOAuth,completeSocialOAuth,type OAuthConfiguration,
+} from "./social-oauth.ts";
+import {
   verifyBetterAuth,listTenantAccounts,listTenantJobs,enqueueTenantPost,
   disconnectTenantAccount,reconcileTenantJob,
   type TenantPool,type TenantPrincipal,
@@ -10,7 +13,8 @@ import {
 const MAX_BYTES=16384;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 type Config={pool:TenantPool;authOrigin:string;publicOrigin:string;
-  fetchImpl?:typeof fetch};
+  fetchImpl?:typeof fetch;
+  oauth?:{settings:OAuthConfiguration;tokenKey:string};};
 function fail(res:ServerResponse,status:number,code:string){
   return json(res,status,{error:code});
 }
@@ -24,10 +28,11 @@ function json(res:ServerResponse,status:number,data:unknown) {
   });
   res.end(payload);
 }
+const HTML_ESCAPE:Record<string,string>={
+  "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;",
+};
 function esc(value:unknown):string{
-  return String(value??"").replace(/[&<>"']/g,ch=>({
-    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;",
-  })[ch]??ch);
+  return String(value??"").replace(/[&<>"']/g,ch=>HTML_ESCAPE[ch]??ch);
 }
 function html(res:ServerResponse,status:number,body:string) {
   res.writeHead(status,{
@@ -92,13 +97,33 @@ function workspace(principal:TenantPrincipal,accounts:Awaited<ReturnType<typeof 
     <td>${esc(j.post?.platform)}</td><td>${esc(j.post?.text)}</td>
     <td>${esc(j.receipt?.platformPostId||"—")}</td></tr>`).join("");
   const accountsList=accounts.map(a=>`<li>${esc(a.platform)} – ${esc(a.displayLabel)}
-    (${a.enabled?"connected":"disconnected"})</li>`).join("");
+    (${a.enabled?"connected":"disconnected"})
+    ${principal.role==="owner"||principal.role==="admin"?
+      `<form action="/workspace/disconnect" method="post">
+        <input type="hidden" name="accountId" value="${esc(a.id)}">
+        <button type="submit" ${a.enabled?"":"disabled"}>Disconnect</button>
+      </form>`:""}</li>`).join("");
+  const connectActions=(["x","linkedin","instagram"] as const)
+    .map(network=>`<form method="post" action="/workspace/oauth/${network}">
+      <button type="submit">Connect ${network==="x"?"X":
+        network==="linkedin"?"LinkedIn":"Instagram"}</button></form>`).join("");
+  const reconcileActions=jobs.filter(j=>j.status==="failed").map(j=>
+    `<form method="post" action="/workspace/reconcile">
+      <input type="hidden" name="jobId" value="${esc(j.id)}">
+      <label>Verified remote post ID for ${esc(j.id)}
+        <input name="platformPostId" required maxlength="256"></label>
+      <label><input type="checkbox" name="confirmed" value="yes" required>
+        I independently checked this exact post on the platform</label>
+      <button type="submit">Record verified receipt</button>
+    </form>`).join("");
   return `<p>Signed in as ${esc(principal.authUserId)}.
     Workspace role: ${esc(principal.role)}.</p>
     <section><h2>Authorized social accounts</h2><ul>
       ${accountsList||"<li>No connected accounts</li>"}</ul>
       <p class="muted">Account grants require approved provider OAuth connections.
-      Never paste access tokens into this interface.</p></section>
+      Never paste access tokens into this interface.</p>
+      ${principal.role==="owner"||principal.role==="admin"?connectActions:""}
+    </section>
     <section><h2>Queue reviewed content</h2>
     <p>Every post is account-scoped, durable, and requires review before queueing.</p>
     ${principal.role!=="viewer"?
@@ -116,6 +141,7 @@ function workspace(principal:TenantPrincipal,accounts:Awaited<ReturnType<typeof 
       not fabricated follower-growth metrics.</p>
     <table><thead><tr><th>Job</th><th>State</th><th>Platform</th><th>Text</th><th>Remote receipt</th></tr>
     </thead><tbody>${rows||'<tr><td colspan="5">No jobs</td></tr>'}</tbody></table>
+    ${principal.role==="owner"||principal.role==="admin"?reconcileActions:""}
     </section>`;
 }
 function redirect(res:ServerResponse){
@@ -139,7 +165,8 @@ export function createTenantRouter(config:Config) {
     req:IncomingMessage,res:ServerResponse,
   ):Promise<boolean>{
     const path=new URL(req.url||"/","http://localhost").pathname;
-    if(!path.startsWith("/v1/me")&&!path.startsWith("/workspace"))return false;
+    if(!path.startsWith("/v1/me")&&!path.startsWith("/workspace")&&
+       !/^\/oauth\/(x|linkedin|instagram)\/callback$/.test(path))return false;
     if(isMutation(req)&&!goodOrigin(req,origin.origin)){
       fail(res,403,"request_origin_forbidden");return true;
     }
@@ -151,6 +178,56 @@ export function createTenantRouter(config:Config) {
           html(res,401,"<section><p>Sign in with your authorized Better Auth organization before using this workspace.</p></section>");
         else fail(res,401,"authenticated_session_required");
         return true;
+      }
+      const oauthStart=/^\/(?:v1\/me\/oauth\/(x|linkedin|instagram)\/start|workspace\/oauth\/(x|linkedin|instagram))$/.exec(path);
+      if(req.method==="POST"&&oauthStart){
+        if(!config.oauth)throw Error("oauth_service_not_configured");
+        await body(req);
+        const network=(oauthStart[1]||oauthStart[2]) as "x"|"linkedin"|"instagram";
+        const result=await beginSocialOAuth(
+          config.pool,principal,network,
+          config.oauth.settings,config.oauth.tokenKey,
+        );
+        if(path.startsWith("/workspace/")){
+          res.writeHead(303,{
+            location:result.authorizationUrl,
+            "cache-control":"no-store","referrer-policy":"no-referrer",
+          });
+          res.end();
+        }else{
+          json(res,200,result);
+        }
+        return true;
+      }
+      const oauthCallback=/^\/oauth\/(x|linkedin|instagram)\/callback$/.exec(path);
+      if(req.method==="GET"&&oauthCallback){
+        if(!config.oauth)throw Error("oauth_service_not_configured");
+        const u=new URL(req.url||"/","http://localhost");
+        const state=u.searchParams.get("state")||"";
+        const code=u.searchParams.get("code")||"";
+        if(u.searchParams.has("error")||!code)throw Error("oauth_consent_unavailable");
+        await completeSocialOAuth(
+          config.pool,principal,
+          oauthCallback[1] as "x"|"linkedin"|"instagram",
+          state,code,config.oauth.settings,config.oauth.tokenKey,
+          config.fetchImpl,
+        );
+        redirect(res);return true;
+      }
+      if(req.method==="POST"&&path==="/workspace/disconnect"){
+        const data=await body(req);
+        if(typeof data.accountId!=="string"||!UUID.test(data.accountId))
+          throw Error("invalid_account_id");
+        await disconnectTenantAccount(config.pool,principal,data.accountId);
+        redirect(res);return true;
+      }
+      if(req.method==="POST"&&path==="/workspace/reconcile"){
+        const data=await body(req);
+        if(data.confirmed!=="yes"||typeof data.jobId!=="string"||
+           typeof data.platformPostId!=="string")
+          throw Error("manual_provider_confirmation_required");
+        await reconcileTenantJob(config.pool,principal,data.jobId,data.platformPostId);
+        redirect(res);return true;
       }
       if(req.method==="GET"&&path==="/v1/me"){
         json(res,200,{role:principal.role,userId:principal.authUserId});
@@ -225,6 +302,16 @@ export function createTenantRouter(config:Config) {
         invalid_reconciliation_receipt:422,
         manual_provider_confirmation_required:422,
         body_too_large:413,invalid_body:400,invalid_content_type:415,
+        oauth_service_not_configured:503,
+        x_oauth_not_configured:503,linkedin_oauth_not_configured:503,
+        instagram_oauth_not_configured:503,
+        invalid_oauth_state:422,oauth_state_expired_or_used:409,
+        oauth_state_invalid:409,oauth_consent_unavailable:422,
+        oauth_provider_unavailable:503,oauth_provider_missing_access:503,
+        oauth_provider_invalid_identity:422,
+        oauth_provider_invalid_response:503,
+        no_eligible_professional_account:422,
+        invalid_oauth_code:422,
       };
       if(Object.hasOwn(known,code)){fail(res,known[code]!,code);return true;}
       fail(res,500,"internal_error");return true;

@@ -87,7 +87,8 @@ export function createHttpServer({ config, store, worker, tenantRoute }: { confi
         });
       }
 
-      if (url.pathname.startsWith("/v1/me") || url.pathname.startsWith("/workspace")) {
+      if (url.pathname.startsWith("/v1/me") || url.pathname.startsWith("/workspace") ||
+          /^\/oauth\/(x|linkedin|instagram)\/callback$/.test(url.pathname)) {
         if (!tenantRoute) return json(res, 503, { error: "tenant_services_not_configured" });
         await tenantRoute(req, res);
         return;

@@ -42,7 +42,22 @@ if (tenantPool) {
 }
 const tenantRoute = tenantPool
   ? createTenantRouter({ pool: tenantPool, authOrigin: tenantAuthOrigin!,
-      publicOrigin: publicOrigin! })
+      publicOrigin: publicOrigin!,
+      ...(process.env.ACCOUNT_ENCRYPTION_KEY ? {
+        oauth: { tokenKey: process.env.ACCOUNT_ENCRYPTION_KEY,
+          settings: {
+            publicOrigin:publicOrigin!,
+            xClientId:process.env.X_OAUTH_CLIENT_ID,
+            xClientSecret:process.env.X_OAUTH_CLIENT_SECRET,
+            linkedinClientId:process.env.LINKEDIN_OAUTH_CLIENT_ID,
+            linkedinClientSecret:process.env.LINKEDIN_OAUTH_CLIENT_SECRET,
+            metaClientId:process.env.META_OAUTH_CLIENT_ID,
+            metaClientSecret:process.env.META_OAUTH_CLIENT_SECRET,
+            metaVersion:process.env.META_GRAPH_VERSION,
+          },
+        },
+      } : {}),
+    })
   : undefined;
 
 // Separate, explicitly authorized worker database credential. The worker

@@ -51,3 +51,27 @@ merge it with the newer `fg_tenant_jobs` database. Do not copy PR #4's
 stateless publishing worker into the live queue: it has no persisted
 cross-run reservation. Its permitted read-only trend discovery approach
 has been adapted behind `/console/trends` and `/v1/trends`.
+
+## OAuth account enrollment
+
+The user workspace now exposes server-owned OAuth starts at
+`POST /v1/me/oauth/{platform}/start` or the matching HTML form, with
+callbacks at `GET /oauth/{platform}/callback`. The callback revalidates
+the Better Auth session and tenant, consumes a hashed one-time state, and
+exchanges the provider code server-side. For X, S256 PKCE verifier bytes
+are encrypted in SQL. For LinkedIn, `openid profile w_member_social`
+consent and the verified member URN are used. For Instagram, the
+Facebook Login path lists eligible linked professional accounts and
+persists their Page-token grants, never a consumer Instagram account.
+
+The app registrations, approved redirect URLs and required publishing
+scopes/products must be configured in provider dashboards. An OAuth
+start fails closed without the provider's client ID/secret. Expired
+access tokens currently require consent renewal; automatic refresh
+should not be claimed until official provider refresh grants and
+recovery testing are available.
+
+Write endpoints under `/v1/me/*` require the signed Better Auth cookie
+and exact same-origin POST. `/workspace` offers account connections,
+disconnection, scheduling and explicit reconciliation. Provider access
+tokens are encrypted at rest and never returned to the browser.
