@@ -103,3 +103,12 @@ and `ACCOUNT_ENCRYPTION_KEY`.
 Tenant-only mode retains its legacy database health check until the
 existing `001_publishing.sql` schema is formally retired. Do not drop
 legacy tables or migrate existing operator data without a verified cutover.
+
+## User pause and resume
+
+Migration `004_tenant_pause.sql` adds a tenant-wide publishing pause.
+Owner/admin may change it through `POST /v1/me/settings/pause` or the
+`/workspace` form. `fg_due_tenants` filters paused work, and worker
+claims recheck `fg_tenant_settings` under the same per-tenant advisory
+lock used by the setting update. Already submitted remote work cannot be
+undone. Queued jobs and encrypted provider accounts remain intact.

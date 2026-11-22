@@ -7,6 +7,7 @@ import {
 import {
   verifyBetterAuth,listTenantAccounts,listTenantJobs,enqueueTenantPost,
   disconnectTenantAccount,reconcileTenantJob,
+  getTenantPause,setTenantPause,
   type TenantPool,type TenantPrincipal,
 } from "./tenant-publishing.ts";
 
@@ -90,7 +91,7 @@ function pathId(url:string,kind:"posts"|"accounts",action:"reconcile"|"disconnec
   return new RegExp("^/v1/me/"+kind+"/([0-9a-f-]{36})/"+action+"$","i").exec(url)?.[1]??null;
 }
 function workspace(principal:TenantPrincipal,accounts:Awaited<ReturnType<typeof listTenantAccounts>>,
-  jobs:Awaited<ReturnType<typeof listTenantJobs>>):string {
+  jobs:Awaited<ReturnType<typeof listTenantJobs>>,paused:boolean):string {
   const options=accounts.filter(a=>a.enabled).map(a=>
     `<option value="${esc(a.id)}">${esc(a.platform)} – ${esc(a.displayLabel)}</option>`).join("");
   const rows=jobs.map(j=>`<tr><td>${esc(j.id)}</td><td>${esc(j.status)}</td>
@@ -118,6 +119,16 @@ function workspace(principal:TenantPrincipal,accounts:Awaited<ReturnType<typeof 
     </form>`).join("");
   return `<p>Signed in as ${esc(principal.authUserId)}.
     Workspace role: ${esc(principal.role)}.</p>
+    <section><h2>Publishing controls</h2>
+      <p>Status: <strong>${paused?"Paused":"Running"}</strong></p>
+      ${principal.role==="owner"||principal.role==="admin"?
+        `<form action="/workspace/pause" method="post">
+          <input name="paused" type="hidden" value="${paused?"false":"true"}">
+          <button type="submit">${paused?"Resume publishing":"Pause publishing"}</button>
+        </form>`:""}
+      <p class="muted">Pausing prevents new work from being claimed;
+         it cannot undo a social post already submitted.</p>
+    </section>
     <section><h2>Authorized social accounts</h2><ul>
       ${accountsList||"<li>No connected accounts</li>"}</ul>
       <p class="muted">Account grants require approved provider OAuth connections.
@@ -229,6 +240,22 @@ export function createTenantRouter(config:Config) {
         await reconcileTenantJob(config.pool,principal,data.jobId,data.platformPostId);
         redirect(res);return true;
       }
+      if(req.method==="GET"&&path==="/v1/me/settings"){
+        json(res,200,await getTenantPause(config.pool,principal));
+        return true;
+      }
+      if(req.method==="POST" &&
+         (path==="/v1/me/settings/pause"||path==="/workspace/pause")){
+        const data=await body(req);
+        const value=data.paused;
+        const paused=value===true||value==="true" ? true :
+                     value===false||value==="false" ? false : null;
+        if(paused===null)throw Error("invalid_pause_value");
+        const result=await setTenantPause(config.pool,principal,paused);
+        if(path==="/workspace/pause")redirect(res);
+        else json(res,200,result);
+        return true;
+      }
       if(req.method==="GET"&&path==="/v1/me"){
         json(res,200,{role:principal.role,userId:principal.authUserId});
         return true;
@@ -242,11 +269,12 @@ export function createTenantRouter(config:Config) {
         return true;
       }
       if(req.method==="GET"&&path==="/workspace"){
-        const [accounts,jobs]=await Promise.all([
+        const [accounts,jobs,settings]=await Promise.all([
           listTenantAccounts(config.pool,principal),
           listTenantJobs(config.pool,principal),
+          getTenantPause(config.pool,principal),
         ]);
-        html(res,200,workspace(principal,accounts,jobs));
+        html(res,200,workspace(principal,accounts,jobs,settings.publishingPaused));
         return true;
       }
       if(req.method==="POST"&&
@@ -299,6 +327,7 @@ export function createTenantRouter(config:Config) {
         tenant_role_forbidden:403,invalid_tenant_queue_request:422,
         invalid_account_id:422,account_unavailable_or_not_connected:409,
         schedule_in_past:422,tenant_idempotency_conflict:409,
+        invalid_pause_value:422,
         invalid_reconciliation_receipt:422,
         manual_provider_confirmation_required:422,
         body_too_large:413,invalid_body:400,invalid_content_type:415,

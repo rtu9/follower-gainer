@@ -70,3 +70,15 @@ test("tenant transaction rolls back on failure and releases DB session",async()=
  assert.equal(f.commands.at(-1)?.sql,"ROLLBACK");
  assert.equal(f.releases(),1);
 });
+
+test("tenant pause is audited, locks claims and requires owner/admin",async()=>{
+ const {setTenantPause}=await import("../src/tenant-publishing.ts");
+ const f=fake();
+ const changed=await setTenantPause(f.pool,owner,true);
+ assert.equal(changed.publishingPaused,true);
+ assert.ok(f.commands.some(x=>x.sql.includes("pg_advisory_xact_lock")));
+ assert.ok(f.commands.some(x=>x.sql.includes("fg_tenant_settings")));
+ assert.ok(f.commands.some(x=>x.sql.includes("publishing.paused")));
+ await assert.rejects(setTenantPause(f.pool,{...owner,role:"viewer"},true),
+   /tenant_role_forbidden/);
+});

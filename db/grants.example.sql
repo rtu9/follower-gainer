@@ -30,13 +30,14 @@ SELECT format('GRANT USAGE ON SCHEMA public TO %I',:'provisioning_role') \gexec
 
 SELECT format('GRANT SELECT ON fg_auth_organizations TO %I',:'api_role') \gexec
 SELECT format('GRANT SELECT ON fg_members TO %I',:'api_role') \gexec
-SELECT format('GRANT SELECT,INSERT,UPDATE ON fg_accounts,fg_tenant_jobs TO %I',:'api_role') \gexec
+SELECT format('GRANT SELECT,INSERT,UPDATE ON fg_accounts,fg_tenant_jobs,fg_tenant_settings TO %I',:'api_role') \gexec
 SELECT format('GRANT SELECT,INSERT,DELETE ON fg_oauth_states TO %I',:'api_role') \gexec
 SELECT format('GRANT SELECT,INSERT ON fg_tenant_audit TO %I',:'api_role') \gexec
 SELECT format('GRANT SELECT,INSERT,UPDATE ON fg_tenant_schedule_hints TO %I',:'api_role') \gexec
 
 SELECT format('GRANT SELECT,UPDATE ON fg_tenant_jobs TO %I',:'worker_role') \gexec
 SELECT format('GRANT SELECT ON fg_accounts TO %I',:'worker_role') \gexec
+SELECT format('GRANT SELECT ON fg_tenant_settings TO %I',:'worker_role') \gexec
 SELECT format('GRANT SELECT,INSERT,UPDATE ON fg_daily_send_quotas TO %I',:'worker_role') \gexec
 SELECT format('GRANT SELECT,INSERT,UPDATE,DELETE ON fg_tenant_schedule_hints TO %I',:'worker_role') \gexec
 SELECT format('GRANT INSERT ON fg_tenant_audit TO %I',:'worker_role') \gexec

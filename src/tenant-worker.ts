@@ -55,6 +55,11 @@ export async function claimTenantJob(
       "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
       ["fg-schedule:"+tenantId],
     );
+    const settings=await c.query(
+      `SELECT publishing_paused FROM fg_tenant_settings
+       WHERE tenant_id=current_setting('app.tenant_id')::uuid`,
+    );
+    if(settings.rows[0]?.publishing_paused===true)return null;
     // Ineligible due jobs are terminal, never sent and never endlessly
     // retried after a token expires or the owner revokes account access.
     await c.query(

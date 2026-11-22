@@ -342,3 +342,42 @@ export async function reconcileTenantJob(
     return true;
   });
 }
+
+/** Tenant-wide pause is independent of provider account disconnect.
+ * It retains queued work and encrypted grants but blocks new worker claims. */
+export async function getTenantPause(pool:TenantPool,principal:TenantPrincipal) {
+ return tenantTransaction(pool,principal,async c=>{
+  const r=await c.query(
+   `SELECT publishing_paused FROM fg_tenant_settings
+    WHERE tenant_id=current_setting('app.tenant_id')::uuid`,
+  );
+  return {publishingPaused:r.rows[0]?.publishing_paused===true};
+ });
+}
+export async function setTenantPause(
+ pool:TenantPool,principal:TenantPrincipal,paused:boolean,
+):Promise<{publishingPaused:boolean}>{
+ requireRole(principal,["owner","admin"]);
+ if(typeof paused!=="boolean")throw Error("invalid_pause_value");
+ return tenantTransaction(pool,principal,async c=>{
+  // Serializes with worker claims and enqueues. Already claimed work cannot
+  // be unwritten; it remains recorded as accepted or uncertain.
+  await c.query(
+   "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+   ["fg-schedule:"+principal.tenantId],
+  );
+  await c.query(
+   `INSERT INTO fg_tenant_settings(tenant_id,publishing_paused,changed_at)
+    VALUES(current_setting('app.tenant_id')::uuid,$1,now())
+    ON CONFLICT(tenant_id) DO UPDATE
+      SET publishing_paused=EXCLUDED.publishing_paused,changed_at=now()`,
+   [paused],
+  );
+  await c.query(
+   `INSERT INTO fg_tenant_audit(tenant_id,actor_user_id,action)
+    VALUES(current_setting('app.tenant_id')::uuid,$1,$2)`,
+   [principal.authUserId,paused?"publishing.paused":"publishing.resumed"],
+  );
+  return {publishingPaused:paused};
+ });
+}
