@@ -26,8 +26,10 @@ const worker = new PublisherWorker({
 // at startup would race with workers on OTHER healthy PostgreSQL replicas.
 // A possibly accepted remote write is never automatically requeued.
 const staleBefore = Date.now() - Math.max(2 * config.requestTimeoutMs, 60_000);
-await store.recoverStaleProcessing(staleBefore);
-worker.start(config.workerIntervalMs);
+if (!config.tenantOnly) {
+  await store.recoverStaleProcessing(staleBefore);
+  worker.start(config.workerIntervalMs);
+}
 
 // Distinct verified-session tenant API. No untrusted browser-supplied user,
  // organization or token is accepted. Leave disabled until the identity
@@ -40,6 +42,8 @@ if (tenantPool) {
   await tenantPool.query("SELECT id FROM fg_accounts LIMIT 0");
   await tenantPool.query("SELECT id FROM fg_tenant_jobs LIMIT 0");
 }
+if (config.tenantOnly && !tenantPool)
+  throw Error("tenant_only_requires_database_and_better_auth");
 const tenantRoute = tenantPool
   ? createTenantRouter({ pool: tenantPool, authOrigin: tenantAuthOrigin!,
       publicOrigin: publicOrigin!,

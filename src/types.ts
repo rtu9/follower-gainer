@@ -12,7 +12,7 @@ export type Job = {
 };
 export type PublisherAdapter = { publish(post: Post, job: Job): Promise<PublishResult> };
 export type AppConfig = {
-  publishMode: PublishMode; enabledPlatforms: Platform[]; port: number; sqlitePath: string; databaseUrl: string | null;
+  publishMode: PublishMode; tenantOnly: boolean; enabledPlatforms: Platform[]; port: number; sqlitePath: string; databaseUrl: string | null;
   workerIntervalMs: number; maxPublishAttempts: number; retryBaseDelayMs: number;
   requestTimeoutMs: number; serviceApiKey: string | null; trendSources: TrendSource[];
   x: { accessToken: string | null; apiBaseUrl: string };

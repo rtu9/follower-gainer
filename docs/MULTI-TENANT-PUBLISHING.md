@@ -87,3 +87,19 @@ through `fg_daily_send_quotas` (default three permitted sends per day)
 before contacting any provider. Quota exhaustion defers the queued job
 to the next UTC day. Accepted, uncertain and failed attempts retain their
 reservation; none is silently released for retry.
+
+## Tenant-only runtime
+
+For the multi-user product set `TENANT_PUBLISHING_ONLY=true`,
+`PUBLISH_MODE=live`, `DATABASE_URL`, `BETTER_AUTH_SERVER_ORIGIN`,
+and `PUBLIC_ORIGIN`. No global `X_USER_ACCESS_TOKEN`,
+`LINKEDIN_ACCESS_TOKEN`, `INSTAGRAM_ACCESS_TOKEN` or
+`SERVICE_API_KEY` is necessary because legacy `/console` and
+`/v1/posts` routes are disabled and their worker is not started.
+User-linked OAuth account grants remain mandatory for actual publishing.
+The feature-flagged tenant worker still requires `WORKER_DATABASE_URL`
+and `ACCOUNT_ENCRYPTION_KEY`.
+
+Tenant-only mode retains its legacy database health check until the
+existing `001_publishing.sql` schema is formally retired. Do not drop
+legacy tables or migrate existing operator data without a verified cutover.

@@ -51,9 +51,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new ConfigError("dry-run is restricted to APP_ENV=test");
   }
 
-  const enabledPlatforms = parsePlatforms(env.ENABLED_PLATFORMS);
+  if (env.TENANT_PUBLISHING_ONLY !== undefined &&
+      !["true","false"].includes(env.TENANT_PUBLISHING_ONLY))
+    throw new ConfigError("TENANT_PUBLISHING_ONLY must be true or false");
+  const tenantOnly = env.TENANT_PUBLISHING_ONLY === "true";
+  const enabledPlatforms = tenantOnly ? [] : parsePlatforms(env.ENABLED_PLATFORMS);
   const config: AppConfig = {
     publishMode,
+    tenantOnly,
     enabledPlatforms,
     port: positiveInt(env, "PORT", 3000, { min: 1, max: 65535 }),
     sqlitePath: env.SQLITE_PATH || ".data/follower-gainer.sqlite",
@@ -83,12 +88,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   };
 
   if (publishMode === "live") {
-    config.serviceApiKey = required(env, "SERVICE_API_KEY");
-    if (config.serviceApiKey.length < 32) {
-      throw new ConfigError("SERVICE_API_KEY must be at least 32 characters in live mode");
+    // Tenant-only publishing uses verified Better Auth sessions and never
+    // exposes the legacy operator service-key endpoints.
+    if (!tenantOnly) {
+      config.serviceApiKey = required(env, "SERVICE_API_KEY");
+      if (config.serviceApiKey.length < 32)
+        throw new ConfigError("SERVICE_API_KEY must be at least 32 characters in live mode");
     }
 
-    if (env.APP_ENV === "production" && !config.databaseUrl)
+    if ((env.APP_ENV === "production" || tenantOnly) && !config.databaseUrl)
       throw new ConfigError("DATABASE_URL required for durable production publishing");
     if (!config.databaseUrl && config.sqlitePath === ":memory:") {
       throw new ConfigError("SQLITE_PATH cannot be :memory: in live mode");

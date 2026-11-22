@@ -70,7 +70,7 @@ function publicJob(job: Job) {
   };
 }
 
-export function createHttpServer({ config, store, worker, tenantRoute }: { config: Pick<AppConfig, "publishMode" | "enabledPlatforms" | "serviceApiKey"> & Partial<Pick<AppConfig,"trendSources">>; store: PublishingStore; worker: { kick(now?: number): Promise<boolean> }; tenantRoute?: ReturnType<typeof createTenantRouter> | undefined }) {
+export function createHttpServer({ config, store, worker, tenantRoute }: { config: Pick<AppConfig, "publishMode" | "enabledPlatforms" | "serviceApiKey"> & Partial<Pick<AppConfig,"trendSources"|"tenantOnly">>; store: PublishingStore; worker: { kick(now?: number): Promise<boolean> }; tenantRoute?: ReturnType<typeof createTenantRouter> | undefined }) {
   return createServer(async (req, res) => {
     try {
       const url = new URL(req.url || "/", "http://localhost");
@@ -94,6 +94,11 @@ export function createHttpServer({ config, store, worker, tenantRoute }: { confi
         return;
       }
 
+      // Prevent a missing global SERVICE_API_KEY from accidentally opening
+      // the legacy job API and operator console to tenant users.
+      if (config.tenantOnly) {
+        return json(res, 404, { error: "not_found" });
+      }
       if (url.pathname.startsWith("/console")) {
         await handleOperatorConsole(req, res, { config, store, worker });
         return;

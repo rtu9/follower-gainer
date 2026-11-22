@@ -131,3 +131,23 @@ test("read-only trend sources are configured only by server environment", () => 
   assert.equal(config.trendSources.length, 1);
   assert.equal(config.trendSources[0]?.id, "hn");
 });
+
+test("tenant-only live mode does not require or use global social tokens", () => {
+  const config=loadConfig({
+    APP_ENV:"production",PUBLISH_MODE:"live",
+    TENANT_PUBLISHING_ONLY:"true",
+    DATABASE_URL:"postgresql://app:secret@db.example.com/follower",
+  });
+  assert.equal(config.tenantOnly,true);
+  assert.deepEqual(config.enabledPlatforms,[]);
+  assert.equal(config.serviceApiKey,null);
+  assert.equal(config.x.accessToken,null);
+});
+test("tenant-only mode still requires a durable database",()=>{
+  assert.throws(()=>loadConfig({
+    APP_ENV:"production",PUBLISH_MODE:"live",TENANT_PUBLISHING_ONLY:"true",
+  }),/DATABASE_URL/);
+  assert.throws(()=>loadConfig({
+    APP_ENV:"production",PUBLISH_MODE:"live",TENANT_PUBLISHING_ONLY:"maybe",
+  }),/TENANT_PUBLISHING_ONLY/);
+});
