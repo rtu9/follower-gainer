@@ -3,7 +3,9 @@ import { createAdapters } from "./platforms/index.ts";
 import { PublisherWorker } from "./publisher.ts";
 import { createHttpServer } from "./server.ts";
 import { PublishStore } from "./store.ts";
-import { PgPublishStore } from "./pg-store.ts";
+import { PgPublishStore, postgresOptions } from "./pg-store.ts";
+import { createTenantRouter } from "./tenant-api.ts";
+import pg from "pg";
 import type { PublishingStore } from "./store-port.ts";
 
 const config = loadConfig();
@@ -26,7 +28,23 @@ const staleBefore = Date.now() - Math.max(2 * config.requestTimeoutMs, 60_000);
 await store.recoverStaleProcessing(staleBefore);
 worker.start(config.workerIntervalMs);
 
-const server = createHttpServer({ config, store, worker });
+// Distinct verified-session tenant API. No untrusted browser-supplied user,
+ // organization or token is accepted. Leave disabled until the identity
+ // service and additive multi-tenant migration are provisioned.
+const tenantAuthOrigin = process.env.BETTER_AUTH_SERVER_ORIGIN;
+const publicOrigin = process.env.PUBLIC_ORIGIN;
+const tenantPool = config.databaseUrl && tenantAuthOrigin && publicOrigin
+  ? new pg.Pool(postgresOptions(config.databaseUrl)) : null;
+if (tenantPool) {
+  await tenantPool.query("SELECT id FROM fg_accounts LIMIT 0");
+  await tenantPool.query("SELECT id FROM fg_tenant_jobs LIMIT 0");
+}
+const tenantRoute = tenantPool
+  ? createTenantRouter({ pool: tenantPool, authOrigin: tenantAuthOrigin!,
+      publicOrigin: publicOrigin! })
+  : undefined;
+
+const server = createHttpServer({ config, store, worker, tenantRoute });
 
 server.listen(config.port, "0.0.0.0", () => {
   console.info("server_started", {
@@ -45,7 +63,10 @@ function shutdown(signal: string) {
 
   worker.stop();
   server.close(() => {
-    void Promise.resolve(store.close()).finally(() => process.exit(0));
+    void Promise.all([
+      Promise.resolve(store.close()),
+      tenantPool ? tenantPool.end() : Promise.resolve(),
+    ]).finally(() => process.exit(0));
   });
 
   setTimeout(() => process.exit(1), 10000).unref();

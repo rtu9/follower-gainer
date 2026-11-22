@@ -6,6 +6,7 @@ import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { validatePost, ValidationError } from "./post.ts";
 import { handleOperatorConsole } from "./operator-console.ts";
+import type { createTenantRouter } from "./tenant-api.ts";
 import { discoverTrends } from "./trends.ts";
 import { IdempotencyConflictError, ReconciliationConflictError } from "./store.ts";
 
@@ -69,7 +70,7 @@ function publicJob(job: Job) {
   };
 }
 
-export function createHttpServer({ config, store, worker }: { config: Pick<AppConfig, "publishMode" | "enabledPlatforms" | "serviceApiKey"> & Partial<Pick<AppConfig,"trendSources">>; store: PublishingStore; worker: { kick(now?: number): Promise<boolean> } }) {
+export function createHttpServer({ config, store, worker, tenantRoute }: { config: Pick<AppConfig, "publishMode" | "enabledPlatforms" | "serviceApiKey"> & Partial<Pick<AppConfig,"trendSources">>; store: PublishingStore; worker: { kick(now?: number): Promise<boolean> }; tenantRoute?: ReturnType<typeof createTenantRouter> | undefined }) {
   return createServer(async (req, res) => {
     try {
       const url = new URL(req.url || "/", "http://localhost");
@@ -84,6 +85,12 @@ export function createHttpServer({ config, store, worker }: { config: Pick<AppCo
           status: ready ? "ready" : "not_ready",
           mode: config.publishMode
         });
+      }
+
+      if (url.pathname.startsWith("/v1/me") || url.pathname.startsWith("/workspace")) {
+        if (!tenantRoute) return json(res, 503, { error: "tenant_services_not_configured" });
+        await tenantRoute(req, res);
+        return;
       }
 
       if (url.pathname.startsWith("/console")) {
