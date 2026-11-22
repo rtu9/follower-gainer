@@ -4,7 +4,7 @@ import { createLinkedInAdapter } from "./platforms/linkedin.ts";
 import { createInstagramAdapter } from "./platforms/instagram.ts";
 import {
   tenantTransaction,decryptAccountToken,
-  type TenantPool,type TenantPrincipal,
+  type TenantPool,type TenantPrincipal,type Queryable,
 } from "./tenant-publishing.ts";
 
 type Claim={
@@ -16,6 +16,35 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 const workerPrincipal=(tenantId:string):TenantPrincipal=>
   ({tenantId,authUserId:"server-scheduler",role:"owner"});
 
+async function refreshTenantScheduleHint(c:Queryable):Promise<void>{
+  const upcoming=await c.query(
+    `SELECT min(greatest(scheduled_at,next_attempt_at)) AS next_due
+     FROM fg_tenant_jobs
+     WHERE tenant_id=current_setting('app.tenant_id')::uuid
+       AND status='queued'`,
+  );
+  if(upcoming.rows[0]?.next_due){
+    await c.query(
+      `INSERT INTO fg_tenant_schedule_hints(tenant_id,next_due)
+       VALUES(current_setting('app.tenant_id')::uuid,$1)
+       ON CONFLICT(tenant_id) DO UPDATE SET next_due=EXCLUDED.next_due`,
+      [upcoming.rows[0].next_due],
+    );
+  }else{
+    await c.query(
+      `DELETE FROM fg_tenant_schedule_hints
+       WHERE tenant_id=current_setting('app.tenant_id')::uuid`,
+    );
+  }
+}
+async function failUnsendableClaim(c:Queryable,id:string,reason:string){
+  await c.query(
+    `UPDATE fg_tenant_jobs SET status='failed',error_code=$2,
+       updated_at=now()
+     WHERE tenant_id=current_setting('app.tenant_id')::uuid
+       AND id=$1 AND status='processing'`,[id,reason],
+  );
+}
 export async function claimTenantJob(
   pool:TenantPool,tenantId:string,keyRaw:string,
 ):Promise<Claim|null>{
@@ -62,27 +91,7 @@ export async function claimTenantJob(
        RETURNING j.id,j.account_id,j.attempts,j.post_json`,
     );
     const chosen=row.rows[0];
-    if(!chosen){
-      const next=await c.query(
-        `SELECT min(greatest(scheduled_at,next_attempt_at)) AS next_due
-         FROM fg_tenant_jobs
-         WHERE tenant_id=current_setting('app.tenant_id')::uuid
-           AND status='queued'`,
-      );
-      if(next.rows[0]?.next_due){
-        await c.query(
-          `UPDATE fg_tenant_schedule_hints SET next_due=$1
-           WHERE tenant_id=current_setting('app.tenant_id')::uuid`,
-          [next.rows[0].next_due],
-        );
-      }else{
-        await c.query(
-          `DELETE FROM fg_tenant_schedule_hints
-           WHERE tenant_id=current_setting('app.tenant_id')::uuid`,
-        );
-      }
-      return null;
-    }
+    if(!chosen){await refreshTenantScheduleHint(c);return null;}
     const account=await c.query(
       `SELECT platform,token_ciphertext,token_iv,token_tag,
          author_urn,instagram_account_id,daily_send_limit
@@ -92,7 +101,11 @@ export async function claimTenantJob(
          AND (token_expires_at IS NULL OR token_expires_at>now())`,
       [chosen.account_id],
     );
-    if(!account.rows[0]) throw Error("worker_account_revoked");
+    if(!account.rows[0]){
+      await failUnsendableClaim(c,chosen.id,"account_revoked_during_claim");
+      await refreshTenantScheduleHint(c);
+      return null;
+    }
     const a=account.rows[0];
     let token:string|null=null;
     try{
@@ -102,17 +115,18 @@ export async function claimTenantJob(
     }catch{
       // A corrupted or mis-keyed ciphertext is never sent and never
       // retried. Keep it observable in tenant history.
-      await c.query(
-        `UPDATE fg_tenant_jobs SET status='failed',
-          error_code='provider_grant_unreadable',updated_at=now()
-         WHERE tenant_id=current_setting('app.tenant_id')::uuid
-           AND id=$1 AND status='processing'`,
-        [chosen.id],
-      );
+      await failUnsendableClaim(c,chosen.id,"provider_grant_unreadable");
     }
     const post=chosen.post_json as Post;
-    if(!post || post.platform!==a.platform)
-      throw Error("worker_post_platform_mismatch");
+    if(!post || post.platform!==a.platform){
+      await failUnsendableClaim(c,chosen.id,"worker_post_platform_mismatch");
+      await refreshTenantScheduleHint(c);
+      return null;
+    }
+    if(token===null){
+      await refreshTenantScheduleHint(c);
+      return null;
+    }
 
     // Reserve daily send quota inside the claim transaction before any
     // external network request; never release after an ambiguous outcome.
@@ -140,25 +154,8 @@ export async function claimTenantJob(
            AND status='processing'`,[chosen.id],
       );
     }
-    const upcoming=await c.query(
-      `SELECT min(greatest(scheduled_at,next_attempt_at)) AS next_due
-       FROM fg_tenant_jobs
-       WHERE tenant_id=current_setting('app.tenant_id')::uuid AND status='queued'`,
-    );
-    if(upcoming.rows[0]?.next_due){
-      await c.query(
-        `INSERT INTO fg_tenant_schedule_hints(tenant_id,next_due)
-         VALUES(current_setting('app.tenant_id')::uuid,$1)
-         ON CONFLICT(tenant_id) DO UPDATE SET next_due=EXCLUDED.next_due`,
-        [upcoming.rows[0].next_due],
-      );
-    }else{
-      await c.query(
-        `DELETE FROM fg_tenant_schedule_hints
-         WHERE tenant_id=current_setting('app.tenant_id')::uuid`,
-      );
-    }
-    if(!reserved.rows.length||token===null)return null;
+    await refreshTenantScheduleHint(c);
+    if(!reserved.rows.length)return null;
     return {
       tenantId,id:chosen.id,accountId:chosen.account_id,
       attempts:chosen.attempts,post,token,
