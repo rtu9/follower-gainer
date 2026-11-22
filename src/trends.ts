@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { request as httpsRequest } from "node:https";
 import { lookup } from "node:dns/promises";
 
 export type TrendSource = Readonly<{
@@ -143,6 +144,65 @@ async function fetchBounded(url: string, timeoutMs: number, fetchImpl: typeof fe
     return JSON.parse(bytes.toString("utf8")) as unknown;
   } finally { clearTimeout(timeout); }
 }
+/**
+ * Connect to the DNS-verified public IPv4 address while preserving SNI and
+ * certificate verification for the original HTTPS hostname. The request
+ * never follows redirects and never emits bearer secrets.
+ */
+async function fetchPinnedHttpsJson(
+  rawUrl:string,ip:string,timeoutMs:number,
+):Promise<unknown> {
+  const u=new URL(rawUrl);
+  if(u.protocol!=="https:" || !publicIpv4(ip))throw Error("unsafe_trend_host");
+  return new Promise((resolve,reject)=>{
+    let settled=false;
+    const finish=(err?:Error,value?:unknown)=>{
+      if(settled)return;
+      settled=true;
+      if(err)reject(err);else resolve(value);
+    };
+    const req=httpsRequest(u,{
+      method:"GET",
+      timeout:timeoutMs,
+      headers:{accept:"application/json"},
+      maxHeaderSize:8192,
+      // Re-resolving the hostname here would create a DNS-rebinding race.
+      lookup: ((_host:string,_opts:unknown,cb:(err:NodeJS.ErrnoException|null,
+          address:string,family:number)=>void)=>cb(null,ip,4)) as any,
+      rejectUnauthorized:true,
+    },res=>{
+      const code=res.statusCode??0;
+      if(code<200||code>=300){
+        res.resume();finish(Error("trend_source_upstream_failed"));return;
+      }
+      if(!/\\bapplication\\/json\\b/i.test(
+        String(res.headers["content-type"]||""))){
+        res.resume();finish(Error("trend_source_not_json"));return;
+      }
+      if(Number(res.headers["content-length"]||0)>131072){
+        res.destroy();finish(Error("trend_source_too_large"));return;
+      }
+      let total=0;const chunks:Buffer[]=[];
+      res.on("data",(chunk:Buffer)=>{
+        total+=chunk.length;
+        if(total>131072){
+          res.destroy();finish(Error("trend_source_too_large"));return;
+        }
+        chunks.push(Buffer.from(chunk));
+      });
+      res.on("end",()=>{
+        if(settled)return;
+        try{finish(undefined,JSON.parse(Buffer.concat(chunks).toString("utf8")));}
+        catch{finish(Error("trend_source_invalid_json"));}
+      });
+      res.on("error",err=>finish(err));
+    });
+    req.on("timeout",()=>req.destroy(Error("trend_source_timeout")));
+    req.on("error",err=>finish(err));
+    req.end();
+  });
+}
+
 export async function discoverTrends(
   sources: readonly TrendSource[],
   opts: { fetchImpl?: typeof fetch; lookupHost?: typeof lookup;
@@ -159,7 +219,11 @@ export async function discoverTrends(
       const addresses = await lookupHost(host, { all: true });
       if (!addresses.length || addresses.some(a => !(publicIpv4(a.address) || publicIpv6(a.address))))
         throw Error("unsafe_trend_host");
-      const payload=await fetchBounded(source.url,timeoutMs,fetchImpl);
+      const payload=opts.fetchImpl
+        ? await fetchBounded(source.url,timeoutMs,fetchImpl)
+        : await fetchPinnedHttpsJson(
+            source.url,addresses[0]!.address,timeoutMs,
+          );
       found.push(...normalizeTrends(source,payload));
     } catch {
       errors.push(source.id + ": unavailable");
