@@ -1,0 +1,178 @@
+import type { AppConfig, Job, Post, PublishResult, Platform, PublisherAdapter } from "./types.ts";
+import { createXAdapter } from "./platforms/x.ts";
+import { createLinkedInAdapter } from "./platforms/linkedin.ts";
+import { createInstagramAdapter } from "./platforms/instagram.ts";
+import {
+  tenantTransaction,decryptAccountToken,
+  type TenantPool,type TenantPrincipal,
+} from "./tenant-publishing.ts";
+
+type Claim={
+  tenantId:string;id:string;accountId:string;attempts:number;
+  post:Post;token:string;authorUrn:string|null;
+  instagramAccountId:string|null;
+};
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const workerPrincipal=(tenantId:string):TenantPrincipal=>
+  ({tenantId,authUserId:"server-scheduler",role:"owner"});
+
+export async function claimTenantJob(
+  pool:TenantPool,tenantId:string,keyRaw:string,
+):Promise<Claim|null>{
+  if(!UUID.test(tenantId))throw Error("invalid_worker_tenant");
+  return tenantTransaction(pool,workerPrincipal(tenantId),async c=>{
+    // SKIP LOCKED makes concurrent workers claim distinct records. The
+    // account eligibility and token snapshot are read in the same transaction.
+    const row=await c.query(
+      `WITH candidate AS (
+         SELECT j.tenant_id,j.id
+         FROM fg_tenant_jobs j
+         JOIN fg_accounts a ON a.tenant_id=j.tenant_id AND a.id=j.account_id
+         WHERE j.tenant_id=current_setting('app.tenant_id')::uuid
+           AND j.status='queued' AND j.next_attempt_at<=now()
+           AND j.scheduled_at<=now() AND a.enabled=true
+           AND (a.token_expires_at IS NULL OR a.token_expires_at>now())
+         ORDER BY j.next_attempt_at,j.created_at,j.id
+         FOR UPDATE OF j SKIP LOCKED LIMIT 1
+       )
+       UPDATE fg_tenant_jobs j SET status='processing',
+          attempts=j.attempts+1,updated_at=now()
+       FROM candidate
+       WHERE j.tenant_id=candidate.tenant_id AND j.id=candidate.id
+       RETURNING j.id,j.account_id,j.attempts,j.post_json`,
+    );
+    const chosen=row.rows[0];
+    if(!chosen)return null;
+    const account=await c.query(
+      `SELECT platform,token_ciphertext,token_iv,token_tag,
+         author_urn,instagram_account_id
+       FROM fg_accounts
+       WHERE tenant_id=current_setting('app.tenant_id')::uuid
+         AND id=$1 AND enabled=true
+         AND (token_expires_at IS NULL OR token_expires_at>now())`,
+      [chosen.account_id],
+    );
+    if(!account.rows[0]) throw Error("worker_account_revoked");
+    const a=account.rows[0];
+    const token=decryptAccountToken({
+      ciphertext:a.token_ciphertext,iv:a.token_iv,tag:a.token_tag,
+    },keyRaw);
+    const post=chosen.post_json as Post;
+    if(!post || post.platform!==a.platform)
+      throw Error("worker_post_platform_mismatch");
+    return {
+      tenantId,id:chosen.id,accountId:chosen.account_id,
+      attempts:chosen.attempts,post,token,
+      authorUrn:a.author_urn,instagramAccountId:a.instagram_account_id,
+    };
+  });
+}
+function adapterFor(claim:Claim,config:Pick<AppConfig,
+  "requestTimeoutMs"|"x"|"instagram"|"linkedin">,
+  fetchImpl:typeof fetch):PublisherAdapter {
+  const p=claim.post.platform;
+  if(p==="x")return createXAdapter({
+    apiBaseUrl:config.x.apiBaseUrl,
+    accessToken:claim.token,requestTimeoutMs:config.requestTimeoutMs,
+  },fetchImpl);
+  if(p==="linkedin") {
+    if(!claim.authorUrn||!config.linkedin.apiVersion)
+      throw Error("linked_account_permissions_unavailable");
+    return createLinkedInAdapter({
+      apiBaseUrl:config.linkedin.apiBaseUrl,
+      accessToken:claim.token,authorUrn:claim.authorUrn,
+      apiVersion:config.linkedin.apiVersion,
+      requestTimeoutMs:config.requestTimeoutMs,
+    },fetchImpl);
+  }
+  if(p==="instagram") {
+    if(!claim.instagramAccountId||!config.instagram.graphVersion)
+      throw Error("linked_account_permissions_unavailable");
+    return createInstagramAdapter({
+      apiBaseUrl:config.instagram.apiBaseUrl,
+      accessToken:claim.token,accountId:claim.instagramAccountId,
+      graphVersion:config.instagram.graphVersion,
+      requestTimeoutMs:config.requestTimeoutMs,
+    },fetchImpl);
+  }
+  throw Error("unsupported_account_platform");
+}
+export async function acknowledgeTenantJob(
+  pool:TenantPool,claim:Pick<Claim,"tenantId"|"id"|"attempts">,
+  result:PublishResult|null,
+):Promise<void>{
+  await tenantTransaction(pool,workerPrincipal(claim.tenantId),async c=>{
+    if(result&&(!result.platformPostId||
+      !/^[A-Za-z0-9_:-]{3,256}$/.test(result.platformPostId)))
+      throw Error("invalid_publishing_receipt");
+    const updated=await c.query(
+      `UPDATE fg_tenant_jobs SET
+         status=$3,result_json=$4::jsonb,error_code=$5,updated_at=now()
+       WHERE tenant_id=current_setting('app.tenant_id')::uuid
+         AND id=$1 AND attempts=$2 AND status='processing'
+       RETURNING id`,
+      [claim.id,claim.attempts,result?"published":"failed",
+       result?JSON.stringify(result):null,
+       result?null:"remote_publish_uncertain_or_failed"],
+    );
+    if(updated.rows.length!==1)throw Error("tenant_ack_conflict");
+    await c.query(
+      `INSERT INTO fg_tenant_audit
+       (tenant_id,actor_user_id,action,target_id,metadata)
+       VALUES(current_setting('app.tenant_id')::uuid,NULL,$1,$2,
+         jsonb_build_object('attempt',$3))`,
+      [result?"post.accepted":"post.uncertain",claim.id,claim.attempts],
+    );
+  });
+}
+
+/**
+ * One bounded pass, no global in-process lock: pg SKIP LOCKED and RLS do the
+ * actual coordination. Every remote failure is made terminal for operator
+ * reconciliation, even 429s: provider acceptance may be ambiguous.
+ */
+export async function processTenantPublishing(
+  pool:TenantPool,
+  keyRaw:string,
+  config:Pick<AppConfig,"requestTimeoutMs"|"x"|"instagram"|"linkedin">,
+  opts:{
+    fetchImpl?:typeof fetch;
+    deliver?: (claim:Claim)=>Promise<PublishResult>;
+    maxTenants?:number;
+  }={},
+):Promise<{processed:number;accepted:number;uncertain:number}> {
+  const found=await pool.query(
+    "SELECT tenant_id FROM fg_due_tenants($1)",[Math.min(20,Math.max(1,opts.maxTenants??5))],
+  );
+  let processed=0,accepted=0,uncertain=0;
+  for(const row of found.rows) {
+    const tenantId=row.tenant_id;
+    if(typeof tenantId!=="string"||!UUID.test(tenantId))continue;
+    const claim=await claimTenantJob(pool,tenantId,keyRaw);
+    if(!claim)continue;
+    processed++;
+    let result:PublishResult|null=null;
+    try{
+      // A unit test may inject a deterministic adapter. In production
+      // connect only to an approved provider and keep grants server-side.
+      const executor=opts.deliver??(async job=>{
+        const adapter=adapterFor(job,config,opts.fetchImpl??fetch);
+        const fakeJob:Job={
+          id:job.id,idempotencyKey:"",payloadHash:"",post:job.post,
+          status:"processing",scheduledAtMs:Date.now(),nextAttemptAtMs:Date.now(),
+          attemptCount:job.attempts,result:null,lastError:null,
+          createdAtMs:Date.now(),updatedAtMs:Date.now(),
+        };
+        return adapter.publish(job.post,fakeJob);
+      });
+      result=await executor(claim);
+      await acknowledgeTenantJob(pool,claim,result);
+      accepted++;
+    }catch{
+      // If the write may have reached the provider, never retry.
+      try{await acknowledgeTenantJob(pool,claim,null);}catch{}
+      uncertain++;
+    }
+  }
+  return {processed,accepted,uncertain};
+}

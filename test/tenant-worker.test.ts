@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { randomBytes } from "node:crypto";
+import { processTenantPublishing } from "../src/tenant-worker.ts";
+import { encryptAccountToken } from "../src/tenant-publishing.ts";
+const tenantId="0edfb9fc-b33d-4b18-a25b-2bc079de6528";
+const jobId="6bff9d41-c5ae-4599-a481-48c46b67acb0";
+const accountId="2c103570-bf19-4dc8-901e-fc21dfdd5220";
+function fake(){
+ const key=randomBytes(32).toString("base64");
+ const crypt=encryptAccountToken("test-account-token",key);
+ const commands:string[]=[];
+ let claimed=false;
+ const pool={
+  async query(sql:string){
+    commands.push(sql);
+    if(sql.includes("fg_due_tenants"))return {rows:[{tenant_id:tenantId}]};
+    return {rows:[]};
+  },
+  async connect(){return {
+    async query(sql:string){
+      commands.push(sql);
+      if(sql.includes("UPDATE fg_tenant_jobs j")){
+        if(claimed)return {rows:[]};
+        claimed=true;
+        return {rows:[{
+          id:jobId,account_id:accountId,attempts:1,
+          post_json:{platform:"x",text:"Approved update",media:[],scheduledAt:null},
+        }]};
+      }
+      if(sql.includes("FROM fg_accounts"))return {rows:[{
+        platform:"x",token_ciphertext:crypt.ciphertext,
+        token_iv:crypt.iv,token_tag:crypt.tag,
+        author_urn:null,instagram_account_id:null,
+      }]};
+      if(sql.includes("UPDATE fg_tenant_jobs SET"))return {rows:[{id:jobId}]};
+      return {rows:[]};
+    },release(){commands.push("RELEASE");},
+  };}
+ };
+ return {pool,key,commands};
+}
+const cfg={
+ requestTimeoutMs:2000,
+ x:{apiBaseUrl:"https://api.x.com",accessToken:null},
+ linkedin:{apiBaseUrl:"https://api.linkedin.com",apiVersion:null,authorUrn:null,accessToken:null},
+ instagram:{apiBaseUrl:"https://graph.facebook.com",graphVersion:null,accountId:null,accessToken:null},
+};
+test("tenant worker commits claim before provider and records genuine receipt",async()=>{
+ const f=fake();let calls=0;
+ const result=await processTenantPublishing(f.pool,f.key,cfg,{
+   deliver:async claim=>{
+     calls++;
+     assert.equal(claim.token,"test-account-token");
+     assert.equal(f.commands.filter(x=>x==="COMMIT").length,1);
+     return {platformPostId:"remote-123",platform:"x"};
+   },
+ });
+ assert.deepEqual(result,{processed:1,accepted:1,uncertain:0});
+ assert.equal(calls,1);
+ assert.ok(f.commands.some(x=>x.includes("FOR UPDATE OF j SKIP LOCKED")));
+ assert.equal(f.commands.filter(x=>x==="COMMIT").length,2);
+});
+test("ambiguous provider outcomes are terminal, never automatically replayed",async()=>{
+ const f=fake();let calls=0;
+ const result=await processTenantPublishing(f.pool,f.key,cfg,{
+   deliver:async()=>{
+     calls++;throw Error("timeout after accepted write");
+   },
+ });
+ assert.deepEqual(result,{processed:1,accepted:0,uncertain:1});
+ assert.equal(calls,1);
+ assert.ok(f.commands.some(x=>x.includes("remote_publish_uncertain_or_failed")));
+ assert.equal(f.commands.filter(x=>x==="COMMIT").length,2);
+});
