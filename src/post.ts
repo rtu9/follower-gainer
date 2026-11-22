@@ -56,7 +56,7 @@ export function validatePost(input: unknown, now = Date.now()): Post {
   }
 
   let scheduledAt = null;
-  if (raw.scheduledAt !== undefined) {
+  if (raw.scheduledAt !== undefined && raw.scheduledAt !== null) {
     if (typeof raw.scheduledAt !== "string") {
       throw new ValidationError("scheduledAt must be an ISO-8601 string");
     }

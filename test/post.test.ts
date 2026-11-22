@@ -108,3 +108,12 @@ test("LinkedIn text-only post is accepted and unsupported media is rejected", ()
     platform: "linkedin", text: "hello", media: [{ url: "https://example.test/image.png" }]
   }, NOW), /not implemented/);
 });
+
+test("omitted or null schedule queues immediately instead of rejecting the post", () => {
+  const immediate = validatePost({ platform: "x", text: "A permitted text update" }, NOW);
+  const explicitNull = validatePost({
+    platform: "x", text: "A permitted text update", scheduledAt: null,
+  }, NOW);
+  assert.equal(immediate.scheduledAt, null);
+  assert.equal(explicitNull.scheduledAt, null);
+});

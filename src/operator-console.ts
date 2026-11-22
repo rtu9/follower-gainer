@@ -175,7 +175,9 @@ export async function handleOperatorConsole(
       try {
         const post = validatePost({
           platform, text, media,
-          scheduledAt: scheduled ? new Date(scheduled).toISOString() : null,
+          // Omit the scheduling field for immediate posts: validatePost
+          // explicitly accepts an ISO string or an absent field, never null.
+          ...(scheduled ? { scheduledAt: new Date(scheduled).toISOString() } : {}),
         });
         const keyFromPage = data.get("requestKey") || "";
         if (!/^[0-9a-f-]{36}$/i.test(keyFromPage)) throw new Error("Invalid submission key");

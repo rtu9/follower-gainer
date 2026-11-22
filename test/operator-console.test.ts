@@ -56,3 +56,49 @@ test("console requires login, verifies origin and rejects forged CSRF forms", as
     store.close();
   }
 });
+
+test("authenticated operator can queue an immediate post without a scheduledAt field", async () => {
+  const store = new PublishStore(":memory:");
+  const server = createServer(async (req, res) => {
+    await handleOperatorConsole(req, res, {
+      config: { serviceApiKey: secret, publishMode: "dry-run", enabledPlatforms: ["x"] },
+      store, worker: { async kick() { return false; } },
+    });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const origin = "http://127.0.0.1:" + address.port;
+  try {
+    const login = await fetch(origin + "/console/login", {
+      method: "POST", redirect: "manual",
+      headers: { origin, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ apiKey: secret }),
+    });
+    assert.equal(login.status, 303);
+    const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
+    const home = await fetch(origin + "/console", { headers: { cookie } });
+    const html = await home.text();
+    const token = /action="\/console\/posts"[\s\S]*?name="csrf" value="([0-9a-f]{64})"/.exec(html)?.[1];
+    const key = /name="requestKey" value="([0-9a-f-]{36})"/.exec(html)?.[1];
+    assert.ok(token);
+    assert.ok(key);
+    const queued = await fetch(origin + "/console/posts", {
+      method: "POST", redirect: "manual",
+      headers: { origin, cookie, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        csrf: token, requestKey: key, platform: "x", text: "Authorized post",
+      }),
+    });
+    assert.equal(queued.status, 303);
+    const jobs = store.listRecent(10);
+    assert.equal(jobs.length, 1);
+    assert.equal(jobs[0]!.post.text, "Authorized post");
+    assert.equal(jobs[0]!.post.scheduledAt, null);
+  } finally {
+    server.close();
+    await once(server, "close");
+    store.close();
+  }
+});
