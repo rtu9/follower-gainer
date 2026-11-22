@@ -6,6 +6,7 @@ import { PublishStore } from "./store.ts";
 import { PgPublishStore, postgresOptions } from "./pg-store.ts";
 import { createTenantRouter } from "./tenant-api.ts";
 import pg from "pg";
+import { processTenantPublishing } from "./tenant-worker.ts";
 import type { PublishingStore } from "./store-port.ts";
 
 const config = loadConfig();
@@ -44,6 +45,32 @@ const tenantRoute = tenantPool
       publicOrigin: publicOrigin! })
   : undefined;
 
+// Separate, explicitly authorized worker database credential. The worker
+// role may execute the bounded fg_due_tenants() function and operate only
+// through tenant-scoped RLS transactions.
+const tenantWorkerEnabled = process.env.TENANT_PUBLISHING_ENABLED === "true";
+if (tenantWorkerEnabled && (config.publishMode !== "live" || !tenantPool ||
+    !process.env.WORKER_DATABASE_URL || !process.env.ACCOUNT_ENCRYPTION_KEY))
+  throw Error("tenant_worker_requires_live_auth_database_and_encryption");
+const tenantWorkerPool = tenantWorkerEnabled
+  ? new pg.Pool(postgresOptions(process.env.WORKER_DATABASE_URL!))
+  : null;
+const tenantKey = process.env.ACCOUNT_ENCRYPTION_KEY;
+let tenantTimer:NodeJS.Timeout|null=null;
+if (tenantWorkerPool && tenantKey) {
+  await tenantWorkerPool.query("SELECT 1 FROM fg_tenant_jobs LIMIT 0");
+  const tick=async()=> {
+    try {
+      await processTenantPublishing(tenantWorkerPool,tenantKey,config);
+    } catch {
+      // Never log database credentials, tokens or tenant identifiers.
+      console.error("tenant_worker_tick_failed");
+    }
+  };
+  tenantTimer=setInterval(()=>{void tick();},config.workerIntervalMs);
+  tenantTimer.unref();
+}
+
 const server = createHttpServer({ config, store, worker, tenantRoute });
 
 server.listen(config.port, "0.0.0.0", () => {
@@ -62,10 +89,12 @@ function shutdown(signal: string) {
   console.info("shutdown_started", { signal });
 
   worker.stop();
+  if(tenantTimer) clearInterval(tenantTimer);
   server.close(() => {
     void Promise.all([
       Promise.resolve(store.close()),
       tenantPool ? tenantPool.end() : Promise.resolve(),
+      tenantWorkerPool ? tenantWorkerPool.end() : Promise.resolve(),
     ]).finally(() => process.exit(0));
   });
 
