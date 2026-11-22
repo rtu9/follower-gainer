@@ -110,20 +110,27 @@ END $guard$;
 -- Organization mapping must be SELECT-only to the runtime role; the
 -- separately privileged provisioning role performs the initial insert.
 -- Do not permit public users to write fg_auth_organizations.
--- Scheduled worker discovery cannot bypass tenant RLS. A bounded SECURITY
--- DEFINER function returns tenant IDs only, with a fixed search_path.
+-- A minimal non-RLS schedule-hint table contains opaque tenant UUIDs only,
+-- never identities, credentials or publishing content. This avoids disabling
+-- FORCE RLS merely for worker discovery. The application gets INSERT-only;
+-- a separately trusted worker gets bounded SELECT via the function below.
+CREATE TABLE IF NOT EXISTS fg_tenant_schedule_hints (
+  tenant_id uuid PRIMARY KEY REFERENCES fg_tenants(id) ON DELETE CASCADE
+);
+INSERT INTO fg_tenant_schedule_hints(tenant_id)
+ SELECT DISTINCT tenant_id FROM fg_tenant_jobs WHERE status='queued'
+ ON CONFLICT DO NOTHING;
+REVOKE ALL ON fg_tenant_schedule_hints FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION fg_due_tenants(max_tenants integer)
 RETURNS TABLE(tenant_id uuid)
 LANGUAGE sql
 SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $fn$
-  SELECT DISTINCT j.tenant_id
-    FROM public.fg_tenant_jobs j
-    WHERE j.status='queued'
-      AND j.scheduled_at <= now()
-      AND j.next_attempt_at <= now()
-    ORDER BY j.tenant_id LIMIT LEAST(GREATEST(max_tenants,1),20)
+  SELECT h.tenant_id
+    FROM public.fg_tenant_schedule_hints h
+    ORDER BY h.tenant_id LIMIT LEAST(GREATEST(max_tenants,1),20)
 $fn$;
 -- Give EXECUTE to a dedicated worker role only, not PUBLIC.
 REVOKE ALL ON FUNCTION fg_due_tenants(integer) FROM PUBLIC;

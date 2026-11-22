@@ -278,6 +278,11 @@ export async function enqueueTenantPost(
     }
     if(created){
       await c.query(
+        `INSERT INTO fg_tenant_schedule_hints(tenant_id)
+         VALUES(current_setting('app.tenant_id')::uuid)
+         ON CONFLICT DO NOTHING`,
+      );
+      await c.query(
         `INSERT INTO fg_tenant_audit(tenant_id,actor_user_id,action,target_id)
          VALUES(current_setting('app.tenant_id')::uuid,$1,'post.queued',$2)`,
         [principal.authUserId,stored.id],
