@@ -329,6 +329,7 @@ export async function reconcileTenantJob(
          error_code=NULL,updated_at=now()
        WHERE tenant_id=current_setting('app.tenant_id')::uuid
          AND id=$1 AND status='failed'
+         AND error_code='remote_publish_uncertain_or_failed'
        RETURNING id`,[id,remotePostId],
     );
     if(!found.rows.length)return false;

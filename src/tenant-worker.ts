@@ -26,6 +26,21 @@ export async function claimTenantJob(
       "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
       ["fg-schedule:"+tenantId],
     );
+    // Ineligible due jobs are terminal, never sent and never endlessly
+    // retried after a token expires or the owner revokes account access.
+    await c.query(
+      `UPDATE fg_tenant_jobs AS j SET status='failed',
+         error_code='account_unavailable_or_expired',updated_at=now()
+       WHERE j.tenant_id=current_setting('app.tenant_id')::uuid
+         AND j.status='queued' AND j.scheduled_at<=now()
+         AND j.next_attempt_at<=now()
+         AND NOT EXISTS(
+           SELECT 1 FROM fg_accounts AS a
+           WHERE a.tenant_id=j.tenant_id AND a.id=j.account_id
+             AND a.enabled=true AND
+             (a.token_expires_at IS NULL OR a.token_expires_at>now())
+         )`,
+    );
     // SKIP LOCKED makes concurrent workers claim distinct records. The
     // account eligibility and token snapshot are read in the same transaction.
     const row=await c.query(
@@ -47,7 +62,27 @@ export async function claimTenantJob(
        RETURNING j.id,j.account_id,j.attempts,j.post_json`,
     );
     const chosen=row.rows[0];
-    if(!chosen)return null;
+    if(!chosen){
+      const next=await c.query(
+        `SELECT min(greatest(scheduled_at,next_attempt_at)) AS next_due
+         FROM fg_tenant_jobs
+         WHERE tenant_id=current_setting('app.tenant_id')::uuid
+           AND status='queued'`,
+      );
+      if(next.rows[0]?.next_due){
+        await c.query(
+          `UPDATE fg_tenant_schedule_hints SET next_due=$1
+           WHERE tenant_id=current_setting('app.tenant_id')::uuid`,
+          [next.rows[0].next_due],
+        );
+      }else{
+        await c.query(
+          `DELETE FROM fg_tenant_schedule_hints
+           WHERE tenant_id=current_setting('app.tenant_id')::uuid`,
+        );
+      }
+      return null;
+    }
     const account=await c.query(
       `SELECT platform,token_ciphertext,token_iv,token_tag,
          author_urn,instagram_account_id,daily_send_limit
@@ -59,9 +94,22 @@ export async function claimTenantJob(
     );
     if(!account.rows[0]) throw Error("worker_account_revoked");
     const a=account.rows[0];
-    const token=decryptAccountToken({
-      ciphertext:a.token_ciphertext,iv:a.token_iv,tag:a.token_tag,
-    },keyRaw);
+    let token:string|null=null;
+    try{
+      token=decryptAccountToken({
+        ciphertext:a.token_ciphertext,iv:a.token_iv,tag:a.token_tag,
+      },keyRaw);
+    }catch{
+      // A corrupted or mis-keyed ciphertext is never sent and never
+      // retried. Keep it observable in tenant history.
+      await c.query(
+        `UPDATE fg_tenant_jobs SET status='failed',
+          error_code='provider_grant_unreadable',updated_at=now()
+         WHERE tenant_id=current_setting('app.tenant_id')::uuid
+           AND id=$1 AND status='processing'`,
+        [chosen.id],
+      );
+    }
     const post=chosen.post_json as Post;
     if(!post || post.platform!==a.platform)
       throw Error("worker_post_platform_mismatch");
@@ -110,7 +158,7 @@ export async function claimTenantJob(
          WHERE tenant_id=current_setting('app.tenant_id')::uuid`,
       );
     }
-    if(!reserved.rows.length)return null;
+    if(!reserved.rows.length||token===null)return null;
     return {
       tenantId,id:chosen.id,accountId:chosen.account_id,
       attempts:chosen.attempts,post,token,

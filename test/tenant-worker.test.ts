@@ -90,3 +90,13 @@ test("quota reservation occurs before provider and is tenant/account/day atomic"
  assert.equal(observed,true);
  assert.ok(f.commands.some(sql=>sql.includes("fg_tenant_schedule_hints")));
 });
+
+test("reconciliation never marks pre-provider failures as published",async()=>{
+ const {reconcileTenantJob}=await import("../src/tenant-publishing.ts");
+ const f=fake();
+ await reconcileTenantJob(f.pool,{
+   tenantId,authUserId:"owner",role:"owner",
+ },jobId,"verified-remote-123");
+ assert.ok(!f.commands.some(sql=>sql.includes("status='published'")&&
+   !sql.includes("remote_publish_uncertain_or_failed")));
+});
