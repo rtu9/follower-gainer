@@ -180,3 +180,31 @@ test("publishing summary is authenticated, excludes post text and counts actual 
     assert.equal(JSON.stringify(result).includes("secret draft body"), false);
   });
 });
+
+test("tenant-only runtime redirects the landing page and hides legacy APIs",async()=>{
+  const store=new PublishStore(":memory:");
+  const server=createHttpServer({
+    config:{
+      publishMode:"live",tenantOnly:true,enabledPlatforms:[],
+      serviceApiKey:null,
+    },
+    store,worker:{kick:async()=>false},
+  });
+  await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));
+  const address=server.address();assert.ok(address&&typeof address!=="string");
+  const url="http://127.0.0.1:"+address.port;
+  try{
+    const root=await fetch(url+"/",{redirect:"manual"});
+    assert.equal(root.status,302);
+    assert.equal(root.headers.get("location"),"/workspace");
+    const old=await fetch(url+"/v1/posts");
+    assert.equal(old.status,404);
+    const console=await fetch(url+"/console");
+    assert.equal(console.status,404);
+    const tenant=await fetch(url+"/workspace");
+    assert.equal(tenant.status,503);
+  }finally{
+    await new Promise<void>(resolve=>server.close(()=>resolve()));
+    store.close();
+  }
+});

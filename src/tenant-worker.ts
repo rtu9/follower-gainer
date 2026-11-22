@@ -190,6 +190,15 @@ function adapterFor(claim:Claim,config:Pick<AppConfig,
   "requestTimeoutMs"|"x"|"instagram"|"linkedin">,
   fetchImpl:typeof fetch):PublisherAdapter {
   const p=claim.post.platform;
+  // Tenant OAuth grants must NEVER be forwarded to a configurable proxy or
+  // test endpoint. Production publishing uses official API origins only.
+  const canonical=(raw:string,expected:string)=>{
+    if(raw.replace(/\\/$/,"")!==expected)
+      throw Error("unsafe_provider_api_origin");
+  };
+  if(p==="x")canonical(config.x.apiBaseUrl,"https://api.x.com");
+  if(p==="linkedin")canonical(config.linkedin.apiBaseUrl,"https://api.linkedin.com");
+  if(p==="instagram")canonical(config.instagram.apiBaseUrl,"https://graph.facebook.com");
   if(p==="x")return createXAdapter({
     apiBaseUrl:config.x.apiBaseUrl,
     accessToken:claim.token,requestTimeoutMs:config.requestTimeoutMs,

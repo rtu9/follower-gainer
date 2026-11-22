@@ -87,6 +87,10 @@ export function createHttpServer({ config, store, worker, tenantRoute }: { confi
         });
       }
 
+      if (req.method==="GET" && url.pathname==="/" && config.tenantOnly){
+        res.writeHead(302,{location:"/workspace","cache-control":"no-store"});
+        res.end();return;
+      }
       if (url.pathname.startsWith("/v1/me") || url.pathname.startsWith("/workspace") ||
           /^\/oauth\/(x|linkedin|instagram)\/callback$/.test(url.pathname)) {
         if (!tenantRoute) return json(res, 503, { error: "tenant_services_not_configured" });

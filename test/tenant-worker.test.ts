@@ -111,3 +111,17 @@ test("worker probes stale processing attempts without adding them to the queue",
  assert.ok(!f.commands.some(sql=>sql.includes("status='queued'")&&
    sql.includes("status='processing'")));
 });
+
+test("tenant grants cannot be sent to a configured non-provider host",async()=>{
+  const f=fake();
+  let requests=0;
+  const result=await processTenantPublishing(f.pool,f.key,{
+    ...cfg,x:{...cfg.x,apiBaseUrl:"https://untrusted.example.invalid"},
+  },{
+    fetchImpl:async()=>{requests++;throw Error("must not be called");},
+  });
+  assert.equal(requests,0);
+  assert.equal(result.processed,1);
+  assert.equal(result.uncertain,1);
+  assert.ok(f.commands.some(sql=>sql.includes("remote_publish_uncertain_or_failed")));
+});
