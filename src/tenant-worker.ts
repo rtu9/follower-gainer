@@ -60,6 +60,24 @@ export async function claimTenantJob(
        WHERE tenant_id=current_setting('app.tenant_id')::uuid`,
     );
     if(settings.rows[0]?.publishing_paused===true)return null;
+    // A process can crash after a remote provider accepted a write but
+    // before database ACK. Never replay a stale processing attempt:
+    // make it visible for explicit owner reconciliation instead.
+    await c.query(
+      `WITH stale AS (
+         UPDATE fg_tenant_jobs
+         SET status='failed',
+           error_code='remote_publish_uncertain_or_failed',
+           updated_at=now()
+         WHERE tenant_id=current_setting('app.tenant_id')::uuid
+           AND status='processing'
+           AND updated_at < now()-interval '10 minutes'
+         RETURNING id
+       )
+       INSERT INTO fg_tenant_audit(tenant_id,actor_user_id,action,target_id)
+       SELECT current_setting('app.tenant_id')::uuid,NULL,
+         'post.recovered_uncertain',id FROM stale`,
+    );
     // Ineligible due jobs are terminal, never sent and never endlessly
     // retried after a token expires or the owner revokes account access.
     await c.query(

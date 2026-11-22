@@ -112,3 +112,12 @@ Owner/admin may change it through `POST /v1/me/settings/pause` or the
 claims recheck `fg_tenant_settings` under the same per-tenant advisory
 lock used by the setting update. Already submitted remote work cannot be
 undone. Queued jobs and encrypted provider accounts remain intact.
+
+## Crash recovery
+
+On each due tenant pass, a processing job older than 10 minutes is moved
+to `failed` with `remote_publish_uncertain_or_failed` and an audit row.
+No API call is replayed. An authorized owner/admin may manually record the
+exact independently verified social-post receipt. Normal provider grant
+expiry and account revocation produce separate terminal codes and are not
+eligible for manual “published” attestation.

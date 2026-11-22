@@ -96,7 +96,8 @@ function workspace(principal:TenantPrincipal,accounts:Awaited<ReturnType<typeof 
     `<option value="${esc(a.id)}">${esc(a.platform)} – ${esc(a.displayLabel)}</option>`).join("");
   const rows=jobs.map(j=>`<tr><td>${esc(j.id)}</td><td>${esc(j.status)}</td>
     <td>${esc(j.post?.platform)}</td><td>${esc(j.post?.text)}</td>
-    <td>${esc(j.receipt?.platformPostId||"—")}</td></tr>`).join("");
+    <td>${esc(j.receipt?.platformPostId||"—")}</td>
+    <td>${esc(j.error||"—")}</td></tr>`).join("");
   const accountsList=accounts.map(a=>`<li>${esc(a.platform)} – ${esc(a.displayLabel)}
     (${a.enabled?"connected":"disconnected"})
     ${principal.role==="owner"||principal.role==="admin"?
@@ -108,7 +109,8 @@ function workspace(principal:TenantPrincipal,accounts:Awaited<ReturnType<typeof 
     .map(network=>`<form method="post" action="/workspace/oauth/${network}">
       <button type="submit">Connect ${network==="x"?"X":
         network==="linkedin"?"LinkedIn":"Instagram"}</button></form>`).join("");
-  const reconcileActions=jobs.filter(j=>j.status==="failed").map(j=>
+  const reconcileActions=jobs.filter(j=>
+    j.status==="failed"&&j.error==="remote_publish_uncertain_or_failed").map(j=>
     `<form method="post" action="/workspace/reconcile">
       <input type="hidden" name="jobId" value="${esc(j.id)}">
       <label>Verified remote post ID for ${esc(j.id)}
@@ -150,8 +152,8 @@ function workspace(principal:TenantPrincipal,accounts:Awaited<ReturnType<typeof 
     </section><section><h2>Real activity</h2>
     <p class="muted">The ledger records actual jobs and provider receipts,
       not fabricated follower-growth metrics.</p>
-    <table><thead><tr><th>Job</th><th>State</th><th>Platform</th><th>Text</th><th>Remote receipt</th></tr>
-    </thead><tbody>${rows||'<tr><td colspan="5">No jobs</td></tr>'}</tbody></table>
+    <table><thead><tr><th>Job</th><th>State</th><th>Platform</th><th>Text</th><th>Remote receipt</th><th>Issue</th></tr>
+    </thead><tbody>${rows||'<tr><td colspan="6">No jobs</td></tr>'}</tbody></table>
     ${principal.role==="owner"||principal.role==="admin"?reconcileActions:""}
     </section>`;
 }

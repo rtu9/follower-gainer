@@ -100,3 +100,14 @@ test("reconciliation never marks pre-provider failures as published",async()=>{
  assert.ok(!f.commands.some(sql=>sql.includes("status='published'")&&
    !sql.includes("remote_publish_uncertain_or_failed")));
 });
+
+test("worker probes stale processing attempts without adding them to the queue",async()=>{
+ const f=fake();
+ await processTenantPublishing(f.pool,f.key,cfg,{
+   deliver:async()=>({platformPostId:"remote-id-223"}),
+ });
+ assert.ok(f.commands.some(sql=>sql.includes("post.recovered_uncertain")));
+ assert.ok(f.commands.some(sql=>sql.includes("interval '10 minutes'")));
+ assert.ok(!f.commands.some(sql=>sql.includes("status='queued'")&&
+   sql.includes("status='processing'")));
+});
