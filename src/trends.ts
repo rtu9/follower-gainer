@@ -42,7 +42,6 @@ function publicIpv4(address: string): boolean {
 }
 function publicIpv6(address: string): boolean {
   if (isIP(address) !== 6) return false;
-  const x = address.toLowerCase();
   // Fail closed for IPv6 sources. A service operator may use a public IPv4
   // feed instead; no DNS rebinding can reach private IPv6 interfaces.
   return false;
@@ -175,8 +174,8 @@ async function fetchPinnedHttpsJson(
       if(code<200||code>=300){
         res.resume();finish(Error("trend_source_upstream_failed"));return;
       }
-      if(!/\\bapplication\\/json\\b/i.test(
-        String(res.headers["content-type"]||""))){
+      if(!String(res.headers["content-type"]||"")
+        .toLowerCase().startsWith("application/json")) {
         res.resume();finish(Error("trend_source_not_json"));return;
       }
       if(Number(res.headers["content-length"]||0)>131072){
