@@ -42,6 +42,7 @@ SELECT format('GRANT SELECT,INSERT,UPDATE,DELETE ON fg_tenant_schedule_hints TO 
 SELECT format('GRANT INSERT ON fg_tenant_audit TO %I',:'worker_role') \gexec
 SELECT format('GRANT EXECUTE ON FUNCTION fg_due_tenants(integer) TO %I',:'worker_role') \gexec
 
-SELECT format('GRANT SELECT,INSERT ON fg_tenants,fg_auth_organizations,fg_members TO %I',:'provisioning_role') \gexec
+SELECT format('GRANT SELECT,INSERT ON fg_tenants,fg_auth_organizations TO %I',:'provisioning_role') \gexec
+SELECT format('GRANT SELECT,INSERT,UPDATE,DELETE ON fg_members TO %I',:'provisioning_role') \gexec
 SELECT format('GRANT INSERT ON fg_tenant_audit TO %I',:'provisioning_role') \gexec
 COMMIT;

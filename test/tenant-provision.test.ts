@@ -48,3 +48,12 @@ test("no public-input magic owner IDs accepted",async()=>{
  }),/invalid_tenant_enrollment/);
  assert.equal(f.statements.length,0);
 });
+
+test("operator cannot grant a new owner or unverified role",async()=>{
+ const {changeTenantMember}=await import("../src/tenant-provision.ts");
+ const f=fake();
+ await assert.rejects(changeTenantMember(f.pool,{
+   organizationId:org,authUserId:"member",action:"grant",role:"owner" as never,
+ }),/invalid_member_change/);
+ assert.equal(f.statements.length,0);
+});
