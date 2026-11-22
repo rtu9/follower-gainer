@@ -3,8 +3,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { validatePost, ValidationError } from "./post.ts";
 import type { AppConfig, Job, Platform } from "./types.ts";
 import type { PublishingStore } from "./store-port.ts";
+import { discoverTrends } from "./trends.ts";
 
-type ConsoleConfig = Pick<AppConfig, "serviceApiKey" | "enabledPlatforms" | "publishMode">;
+type ConsoleConfig = Pick<AppConfig, "serviceApiKey" | "enabledPlatforms" | "publishMode"> & Partial<Pick<AppConfig,"trendSources">>;
 const COOKIE = "fg_console_session";
 const MAX_FORM_BYTES = 16_384;
 const MAX_AGE_MS = 30 * 60_000;
@@ -215,6 +216,22 @@ export async function handleOperatorConsole(
     return true;
   }
 
+  if (url.pathname === "/console/trends" && req.method === "GET") {
+    const result = await discoverTrends(config.trendSources || []);
+    const rows = result.trends.map(t => `<tr><td>${safe(t.title)}</td>
+      <td><a href="${safe(t.url)}" rel="noreferrer noopener"
+        target="_blank">Source</a></td>
+      <td>${safe(t.region)}</td><td>${safe(t.engagement)}</td></tr>`).join("");
+    respond(res, 200, page("Trend preview",
+      `<section><h2>Read-only trend discovery</h2>
+       <p>Fetched ${result.sourcesChecked} configured feeds.
+         ${result.errors.length} feeds failed. Source metadata is unverified;
+         review licensing, accuracy and suitability before writing posts.</p>
+       <table><thead><tr><th>Topic</th><th>Source</th><th>Region</th><th>Engagement signal</th></tr>
+       </thead><tbody>${rows || '<tr><td colspan="4">No eligible sources.</td></tr>'}</tbody></table>
+       <a href="/console">Return to publishing</a></section>`));
+    return true;
+  }
   if (url.pathname !== "/console" || req.method !== "GET") {
     errorPage(res, "Page unavailable.", 404);
     return true;
@@ -247,6 +264,10 @@ export async function handleOperatorConsole(
   published: <b>${summary.byStatus.published}</b>; failed: <b>${summary.byStatus.failed}</b></p>
   <p class="muted">These are actual publisher jobs, not invented follower or engagement metrics.</p>
   <p>Mode: <strong>${safe(config.publishMode)}</strong></p></section>
+  <section><h2>Research preview</h2>
+  <p>Read-only configured trend feeds; all posts still require deliberate
+    review and manual queueing.</p>
+  <p><a href="/console/trends">View current trend candidates</a></p></section>
   <section><h2>Queue a publishing job</h2>
   <form action="/console/posts" method="post">
     ${csrfFields("/console/posts")}

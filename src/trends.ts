@@ -26,14 +26,6 @@ function internetHost(value: string): boolean {
       h.endsWith(".invalid") || !h.includes(".")) return false;
   return /^[a-z0-9.-]{3,253}$/.test(h);
 }
-function isPublic(address: string): boolean {
-  if (isIP(address) === 4) {
-    const [a,b] = address.split(".").map(Number);
-    return a !== 0 && a !== 10 && a !== 127 && a !== 169 &&
-      a !== 192 || false;
-  }
-  return false;
-}
 function publicIpv4(address: string): boolean {
   if (isIP(address) !== 4) return false;
   const [a = 0,b = 0,c = 0] = address.split(".").map(Number);

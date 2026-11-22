@@ -6,6 +6,7 @@ import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { validatePost, ValidationError } from "./post.ts";
 import { handleOperatorConsole } from "./operator-console.ts";
+import { discoverTrends } from "./trends.ts";
 import { IdempotencyConflictError, ReconciliationConflictError } from "./store.ts";
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -68,7 +69,7 @@ function publicJob(job: Job) {
   };
 }
 
-export function createHttpServer({ config, store, worker }: { config: Pick<AppConfig, "publishMode" | "enabledPlatforms" | "serviceApiKey">; store: PublishingStore; worker: { kick(now?: number): Promise<boolean> } }) {
+export function createHttpServer({ config, store, worker }: { config: Pick<AppConfig, "publishMode" | "enabledPlatforms" | "serviceApiKey"> & Partial<Pick<AppConfig,"trendSources">>; store: PublishingStore; worker: { kick(now?: number): Promise<boolean> } }) {
   return createServer(async (req, res) => {
     try {
       const url = new URL(req.url || "/", "http://localhost");
@@ -94,6 +95,13 @@ export function createHttpServer({ config, store, worker }: { config: Pick<AppCo
         return json(res, 401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
       }
 
+
+      if (req.method === "GET" && url.pathname === "/v1/trends") {
+        // Service-key authenticated read-only feed. No generated post or
+        // apparent engagement metric is ever published automatically.
+        const result = await discoverTrends(config.trendSources || []);
+        return json(res, 200, result);
+      }
 
       if (req.method === "GET" && url.pathname === "/v1/posts/summary") {
         return json(res, 200, await store.publishingSummary());

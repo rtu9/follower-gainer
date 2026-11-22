@@ -1,4 +1,5 @@
 import type { AppConfig, Platform } from "./types.ts";
+import { parseTrendSources } from "./trends.ts";
 
 const SUPPORTED_PLATFORMS = new Set<Platform>(["x", "instagram", "linkedin"]);
 
@@ -62,6 +63,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     retryBaseDelayMs: positiveInt(env, "RETRY_BASE_DELAY_MS", 1000, { min: 100, max: 60000 }),
     requestTimeoutMs: positiveInt(env, "REQUEST_TIMEOUT_MS", 10000, { min: 1000, max: 120000 }),
     serviceApiKey: env.SERVICE_API_KEY || null,
+    trendSources: parseTrendSources(env.TREND_SOURCES_JSON),
     x: {
       accessToken: env.X_USER_ACCESS_TOKEN || null,
       apiBaseUrl: env.X_API_BASE_URL || "https://api.x.com"

@@ -1,3 +1,4 @@
+import type { TrendSource } from "./trends.ts";
 export type Platform = "x" | "instagram" | "linkedin";
 export type PublishMode = "dry-run" | "live";
 export type PostMedia = { type: "image"; url: string; altText: string };
@@ -13,7 +14,7 @@ export type PublisherAdapter = { publish(post: Post, job: Job): Promise<PublishR
 export type AppConfig = {
   publishMode: PublishMode; enabledPlatforms: Platform[]; port: number; sqlitePath: string; databaseUrl: string | null;
   workerIntervalMs: number; maxPublishAttempts: number; retryBaseDelayMs: number;
-  requestTimeoutMs: number; serviceApiKey: string | null;
+  requestTimeoutMs: number; serviceApiKey: string | null; trendSources: TrendSource[];
   x: { accessToken: string | null; apiBaseUrl: string };
   instagram: { accessToken: string | null; accountId: string | null; graphVersion: string | null; apiBaseUrl: string };
   linkedin: { accessToken: string | null; authorUrn: string | null; apiVersion: string | null; apiBaseUrl: string };

@@ -119,3 +119,15 @@ test("live LinkedIn requires explicit permissions, author URN and API version", 
   assert.deepEqual(config.enabledPlatforms, ["linkedin"]);
   assert.equal(config.linkedin.apiVersion, "202609");
 });
+
+test("read-only trend sources are configured only by server environment", () => {
+  const env = { APP_ENV: "test", PUBLISH_MODE: "dry-run",
+    TREND_SOURCES_JSON: JSON.stringify([{
+      id: "hn", kind: "hackernews",
+      url: "https://hn.algolia.com/api/v1/search",
+    }]),
+  };
+  const config = loadConfig(env);
+  assert.equal(config.trendSources.length, 1);
+  assert.equal(config.trendSources[0]?.id, "hn");
+});
