@@ -28,7 +28,7 @@ export async function provisionTenantOwner(
       ["fg-org-enroll:"+organizationId],
     );
     const existing=await client.query(
-      "SELECT tenant_id FROM fg_auth_organizations WHERE auth_org_id=$1 FOR UPDATE",
+      "SELECT tenant_id FROM fg_auth_organizations WHERE auth_org_id=$1",
       [organizationId],
     );
     const wasPresent=Boolean(existing.rows[0]);
@@ -53,7 +53,7 @@ export async function provisionTenantOwner(
     const owners=await client.query(
       `SELECT auth_user_id FROM fg_members
        WHERE tenant_id=current_setting('app.tenant_id')::uuid
-         AND role='owner' FOR UPDATE`,
+         AND role='owner'`,
     );
     if(owners.rows.some(row=>row.auth_user_id!==ownerUserId))
       throw Error("tenant_owner_conflict");
