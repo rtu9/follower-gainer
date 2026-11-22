@@ -12,7 +12,8 @@
     "check": "node --experimental-strip-types scripts/check.ts",
     "typecheck": "tsc --project tsconfig.json --noEmit",
     "test": "node --experimental-strip-types --test --test-reporter=spec test/*.test.ts",
-    "validate": "npm run check && npm run typecheck && npm test"
+    "validate": "npm run check && npm run typecheck && npm test",
+    "tenant:provision": "node --experimental-strip-types scripts/provision-tenant.ts"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
