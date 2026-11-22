@@ -193,7 +193,8 @@ function adapterFor(claim:Claim,config:Pick<AppConfig,
   // Tenant OAuth grants must NEVER be forwarded to a configurable proxy or
   // test endpoint. Production publishing uses official API origins only.
   const canonical=(raw:string,expected:string)=>{
-    if(raw.replace(/\\/$/,"")!==expected)
+    const normalized=raw.endsWith("/")?raw.slice(0,-1):raw;
+    if(normalized!==expected)
       throw Error("unsafe_provider_api_origin");
   };
   if(p==="x")canonical(config.x.apiBaseUrl,"https://api.x.com");
