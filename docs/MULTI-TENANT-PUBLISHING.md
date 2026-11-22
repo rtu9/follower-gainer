@@ -75,3 +75,15 @@ Write endpoints under `/v1/me/*` require the signed Better Auth cookie
 and exact same-origin POST. `/workspace` offers account connections,
 disconnection, scheduling and explicit reconciliation. Provider access
 tokens are encrypted at rest and never returned to the browser.
+
+## Quota and fair queue scheduling
+
+Apply `003_tenant_limits.sql` after `002_tenant_publishing.sql`.
+A lightweight `fg_tenant_schedule_hints` table tracks the next due time,
+not just a permanent tenant ID. Enqueue and claim share a per-tenant
+transactional advisory lock so due-time hints cannot be replaced with an
+older snapshot. The worker reserves a per-account/UTC-day quota atomically
+through `fg_daily_send_quotas` (default three permitted sends per day)
+before contacting any provider. Quota exhaustion defers the queued job
+to the next UTC day. Accepted, uncertain and failed attempts retain their
+reservation; none is silently released for retry.

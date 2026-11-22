@@ -33,6 +33,10 @@ function fake(){
         token_iv:crypt.iv,token_tag:crypt.tag,
         author_urn:null,instagram_account_id:null,
       }]};
+      if(sql.includes("INSERT INTO fg_daily_send_quotas"))
+        return {rows:[{reserved:1}]};
+      if(sql.includes("SELECT min(greatest"))
+        return {rows:[{next_due:null}]};
       if(sql.includes("UPDATE fg_tenant_jobs SET"))return {rows:[{id:jobId}]};
       return {rows:[]};
     },release(){commands.push("RELEASE");},
@@ -72,4 +76,17 @@ test("ambiguous provider outcomes are terminal, never automatically replayed",as
  assert.equal(calls,1);
  assert.ok(f.commands.some(x=>x.includes("remote_publish_uncertain_or_failed")));
  assert.equal(f.commands.filter(x=>x==="COMMIT").length,2);
+});
+
+test("quota reservation occurs before provider and is tenant/account/day atomic",async()=>{
+ const f=fake();
+ let observed=false;
+ await processTenantPublishing(f.pool,f.key,cfg,{
+   deliver:async()=>{
+     observed=f.commands.some(sql=>sql.includes("ON CONFLICT(tenant_id,account_id,utc_day)"));
+     return {platformPostId:"remote-id-23"};
+   },
+ });
+ assert.equal(observed,true);
+ assert.ok(f.commands.some(sql=>sql.includes("fg_tenant_schedule_hints")));
 });

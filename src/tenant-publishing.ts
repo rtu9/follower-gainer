@@ -250,6 +250,12 @@ export async function enqueueTenantPost(
   const payload=JSON.stringify(post);
   const hash=createHash("sha256").update(payload).digest("hex");
   return tenantTransaction(pool,principal,async c => {
+    // One tenant-wide advisory lock serializes scheduler-hint changes with
+    // worker claims; an enqueue cannot be hidden behind a stale next-due.
+    await c.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+      ["fg-schedule:"+principal.tenantId],
+    );
     const result=await c.query(
       `INSERT INTO fg_tenant_jobs
        (tenant_id,account_id,created_by,idempotency_key,payload_hash,post_json,
@@ -278,9 +284,11 @@ export async function enqueueTenantPost(
     }
     if(created){
       await c.query(
-        `INSERT INTO fg_tenant_schedule_hints(tenant_id)
-         VALUES(current_setting('app.tenant_id')::uuid)
-         ON CONFLICT DO NOTHING`,
+        `INSERT INTO fg_tenant_schedule_hints(tenant_id,next_due)
+         VALUES(current_setting('app.tenant_id')::uuid,$1::timestamptz)
+         ON CONFLICT(tenant_id) DO UPDATE
+           SET next_due=least(fg_tenant_schedule_hints.next_due,EXCLUDED.next_due)`,
+        [post.scheduledAt??new Date().toISOString()],
       );
       await c.query(
         `INSERT INTO fg_tenant_audit(tenant_id,actor_user_id,action,target_id)

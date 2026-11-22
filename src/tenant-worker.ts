@@ -21,6 +21,11 @@ export async function claimTenantJob(
 ):Promise<Claim|null>{
   if(!UUID.test(tenantId))throw Error("invalid_worker_tenant");
   return tenantTransaction(pool,workerPrincipal(tenantId),async c=>{
+    // Serialize with enqueues before updating the cross-tenant due hint.
+    await c.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+      ["fg-schedule:"+tenantId],
+    );
     // SKIP LOCKED makes concurrent workers claim distinct records. The
     // account eligibility and token snapshot are read in the same transaction.
     const row=await c.query(
@@ -45,7 +50,7 @@ export async function claimTenantJob(
     if(!chosen)return null;
     const account=await c.query(
       `SELECT platform,token_ciphertext,token_iv,token_tag,
-         author_urn,instagram_account_id
+         author_urn,instagram_account_id,daily_send_limit
        FROM fg_accounts
        WHERE tenant_id=current_setting('app.tenant_id')::uuid
          AND id=$1 AND enabled=true
@@ -60,6 +65,52 @@ export async function claimTenantJob(
     const post=chosen.post_json as Post;
     if(!post || post.platform!==a.platform)
       throw Error("worker_post_platform_mismatch");
+
+    // Reserve daily send quota inside the claim transaction before any
+    // external network request; never release after an ambiguous outcome.
+    const reserved=await c.query(
+      `INSERT INTO fg_daily_send_quotas
+        (tenant_id,account_id,utc_day,reserved)
+       VALUES(current_setting('app.tenant_id')::uuid,$1,
+         (now() AT TIME ZONE 'UTC')::date,1)
+       ON CONFLICT(tenant_id,account_id,utc_day)
+       DO UPDATE SET reserved=fg_daily_send_quotas.reserved+1
+       WHERE fg_daily_send_quotas.reserved<$2
+       RETURNING reserved`,
+      [chosen.account_id,a.daily_send_limit],
+    );
+    if(!reserved.rows.length){
+      // Defer to next UTC day, never treat quota pressure as an error retry
+      // of a possibly delivered social post.
+      await c.query(
+        `UPDATE fg_tenant_jobs SET status='queued',
+         attempts=attempts-1,
+         next_attempt_at=((date_trunc('day',now() AT TIME ZONE 'UTC')+
+           interval '1 day') AT TIME ZONE 'UTC'),
+         updated_at=now()
+         WHERE tenant_id=current_setting('app.tenant_id')::uuid AND id=$1
+           AND status='processing'`,[chosen.id],
+      );
+    }
+    const upcoming=await c.query(
+      `SELECT min(greatest(scheduled_at,next_attempt_at)) AS next_due
+       FROM fg_tenant_jobs
+       WHERE tenant_id=current_setting('app.tenant_id')::uuid AND status='queued'`,
+    );
+    if(upcoming.rows[0]?.next_due){
+      await c.query(
+        `INSERT INTO fg_tenant_schedule_hints(tenant_id,next_due)
+         VALUES(current_setting('app.tenant_id')::uuid,$1)
+         ON CONFLICT(tenant_id) DO UPDATE SET next_due=EXCLUDED.next_due`,
+        [upcoming.rows[0].next_due],
+      );
+    }else{
+      await c.query(
+        `DELETE FROM fg_tenant_schedule_hints
+         WHERE tenant_id=current_setting('app.tenant_id')::uuid`,
+      );
+    }
+    if(!reserved.rows.length)return null;
     return {
       tenantId,id:chosen.id,accountId:chosen.account_id,
       attempts:chosen.attempts,post,token,
