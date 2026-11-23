@@ -35,14 +35,9 @@ export class PublisherWorker {
       return true;
     }
 
+    let result: Awaited<ReturnType<PublisherAdapter["publish"]>>;
     try {
-      const result = await adapter.publish(job.post, job);
-      this.store.markPublished(job.id, result, Date.now());
-      this.logger.info?.("publish_succeeded", {
-        jobId: job.id,
-        platform: job.post.platform,
-        attempt: job.attemptCount
-      });
+      result = await adapter.publish(job.post, job);
     } catch (error) {
       const retriable = Boolean(error && typeof error === "object" && "retriable" in error && error.retriable);
       const message = safeErrorMessage(error);
@@ -67,8 +62,15 @@ export class PublisherWorker {
           attempt: job.attemptCount
         });
       }
+      return true;
     }
-
+    // A failed local write after provider acceptance requires reconciliation.
+    this.store.markPublished(job.id, result, Date.now());
+    this.logger.info?.("publish_succeeded", {
+      jobId: job.id,
+      platform: job.post.platform,
+      attempt: job.attemptCount
+    });
     return true;
   }
 
