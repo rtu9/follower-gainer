@@ -1,9 +1,74 @@
 import type { Platform } from "../src/types.ts";
 import type { PublishStore as StoreType } from "../src/store.ts";
 import assert from "node:assert/strict";
+import { createServer, type Server } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { createHttpServer } from "../src/server.ts";
 import { PublishStore } from "../src/store.ts";
+import { PublisherWorker } from "../src/publisher.ts";
+import { createXAdapter } from "../src/platforms/x.ts";
+
+async function listenLoopback(server: Server): Promise<string> {
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  return "http://127.0.0.1:" + address.port;
+}
+
+test("publishes through the HTTP API, real worker and loopback provider exactly once", async (t) => {
+  const writes: Array<{ path?: string; authorization?: string; body: unknown }> = [];
+  const upstream = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    writes.push({ path: req.url, authorization: req.headers.authorization, body: JSON.parse(body) });
+    res.writeHead(201, { "content-type": "application/json" });
+    res.end(JSON.stringify({ data: { id: "local-provider-receipt" } }));
+  });
+  t.after(() => new Promise<void>((resolve) => upstream.close(() => resolve())));
+  const provider = await listenLoopback(upstream);
+  const store = new PublishStore(":memory:");
+  const worker = new PublisherWorker({
+    store,
+    adapters: new Map([["x", createXAdapter({
+      apiBaseUrl: provider, accessToken: "local-test-token", requestTimeoutMs: 2000,
+    })]]),
+    maxAttempts: 2,
+    retryBaseDelayMs: 100,
+  });
+  const app = createHttpServer({
+    config: { publishMode: "live", enabledPlatforms: ["x"], serviceApiKey: "local-test-service-key" },
+    store,
+    worker,
+  });
+  t.after(async () => {
+    await new Promise<void>((resolve) => app.close(() => resolve()));
+    store.close();
+  });
+  const base = await listenLoopback(app);
+  const auth = { authorization: "Bearer local-test-service-key" };
+  const publish = () => fetch(base + "/v1/posts", {
+    method: "POST",
+    headers: { ...auth, "content-type": "application/json", "idempotency-key": "loopback-test" },
+    body: JSON.stringify({ platform: "x", text: "Isolated publish" }),
+  });
+  const submitted = await publish();
+  assert.equal(submitted.status, 202);
+  const location = submitted.headers.get("location");
+  assert.ok(location);
+  let receipt: { status: string; result?: { platformPostId: string } } | undefined;
+  for (let i = 0; i < 50; i++) {
+    receipt = await (await fetch(base + location, { headers: auth })).json() as typeof receipt;
+    if (receipt?.status === "published") break;
+    await delay(25);
+  }
+  assert.equal(receipt?.status, "published");
+  assert.equal(receipt?.result?.platformPostId, "local-provider-receipt");
+  assert.equal((await publish()).status, 200);
+  assert.deepEqual(writes, [{
+    path: "/2/tweets", authorization: "Bearer local-test-token", body: { text: "Isolated publish" },
+  }]);
+});
 
 async function withServer(run: (ctx: { base: string; store: StoreType }) => Promise<void>): Promise<void> {
   const store = new PublishStore(":memory:");
