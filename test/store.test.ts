@@ -76,8 +76,10 @@ test("interrupted processing is failed for reconciliation rather than retried", 
     );
 
     assert.equal(recovered, 1);
-    assert.equal(store.getById(job.id)!.status, "failed");
-    assert.match(store.getById(job.id)!.lastError, /check the platform/);
+    const interrupted = store.getById(job.id);
+    assert.equal(interrupted?.status, "failed");
+    assert.ok(interrupted.lastError);
+    assert.match(interrupted.lastError, /check the platform/);
     assert.equal(store.claimNext(Date.parse(job.post.scheduledAt!) + 2000), null);
   } finally {
     store.close();

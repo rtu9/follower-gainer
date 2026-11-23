@@ -20,6 +20,7 @@ export function createLinkedInAdapter(
         // an empty body. Do not use requestJson() which discards headers.
         const response = await fetchImpl(config.apiBaseUrl.replace(/\/$/, "") + "/rest/posts", {
           method: "POST",
+          redirect: "error",
           headers: {
             authorization: "Bearer " + config.accessToken,
             "content-type": "application/json",

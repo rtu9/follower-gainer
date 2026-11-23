@@ -18,7 +18,7 @@ export async function requestJson(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetchImpl(url, { ...options, signal: controller.signal });
+    const response = await fetchImpl(url, { ...options, redirect: "error", signal: controller.signal });
     const raw = await response.text();
     let data = null;
 
