@@ -249,7 +249,7 @@ export async function acknowledgeTenantJob(
       `INSERT INTO fg_tenant_audit
        (tenant_id,actor_user_id,action,target_id,metadata)
        VALUES(current_setting('app.tenant_id')::uuid,NULL,$1,$2,
-         jsonb_build_object('attempt',$3))`,
+         jsonb_build_object('attempt',$3::integer))`,
       [result?"post.accepted":"post.uncertain",claim.id,claim.attempts],
     );
   });
