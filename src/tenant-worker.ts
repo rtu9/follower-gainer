@@ -2,6 +2,7 @@ import type { AppConfig, Job, Post, PublishResult, Platform, PublisherAdapter } 
 import { createXAdapter } from "./platforms/x.ts";
 import { createLinkedInAdapter } from "./platforms/linkedin.ts";
 import { createInstagramAdapter } from "./platforms/instagram.ts";
+import { refreshTenantScheduleHint } from "./scheduler-due.ts";
 import {
   tenantTransaction,decryptAccountToken,
   type TenantPool,type TenantPrincipal,type Queryable,
@@ -16,27 +17,6 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 const workerPrincipal=(tenantId:string):TenantPrincipal=>
   ({tenantId,authUserId:"server-scheduler",role:"owner"});
 
-async function refreshTenantScheduleHint(c:Queryable):Promise<void>{
-  const upcoming=await c.query(
-    `SELECT min(greatest(scheduled_at,next_attempt_at)) AS next_due
-     FROM fg_tenant_jobs
-     WHERE tenant_id=current_setting('app.tenant_id')::uuid
-       AND status='queued'`,
-  );
-  if(upcoming.rows[0]?.next_due){
-    await c.query(
-      `INSERT INTO fg_tenant_schedule_hints(tenant_id,next_due)
-       VALUES(current_setting('app.tenant_id')::uuid,$1)
-       ON CONFLICT(tenant_id) DO UPDATE SET next_due=EXCLUDED.next_due`,
-      [upcoming.rows[0].next_due],
-    );
-  }else{
-    await c.query(
-      `DELETE FROM fg_tenant_schedule_hints
-       WHERE tenant_id=current_setting('app.tenant_id')::uuid`,
-    );
-  }
-}
 async function failUnsendableClaim(c:Queryable,id:string,reason:string){
   await c.query(
     `UPDATE fg_tenant_jobs SET status='failed',error_code=$2,
@@ -231,6 +211,12 @@ export async function acknowledgeTenantJob(
   result:PublishResult|null,
 ):Promise<void>{
   await tenantTransaction(pool,workerPrincipal(claim.tenantId),async c=>{
+    // The ACK and wake-up must be atomic with enqueues and claims. Without
+    // this lock, a completed provider write can delete a newer due hint.
+    await c.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+      ["fg-schedule:"+claim.tenantId],
+    );
     if(result&&(!result.platformPostId||
       !/^[A-Za-z0-9_:-]{3,256}$/.test(result.platformPostId)))
       throw Error("invalid_publishing_receipt");
@@ -252,6 +238,7 @@ export async function acknowledgeTenantJob(
          jsonb_build_object('attempt',$3::integer))`,
       [result?"post.accepted":"post.uncertain",claim.id,claim.attempts],
     );
+    await refreshTenantScheduleHint(c);
   });
 }
 

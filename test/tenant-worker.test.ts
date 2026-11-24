@@ -125,3 +125,14 @@ test("tenant grants cannot be sent to a configured non-provider host",async()=>{
   assert.equal(result.uncertain,1);
   assert.ok(f.commands.some(sql=>sql.includes("remote_publish_uncertain_or_failed")));
 });
+
+test("successful provider acknowledgement refreshes the next due time",async()=>{
+ const f=fake();
+ await processTenantPublishing(f.pool,f.key,cfg,{
+   deliver:async()=>({platformPostId:"remote-confirmed-12"}),
+ });
+ const audit=f.commands.findIndex(x=>x.includes("post.accepted"));
+ assert.ok(audit>=0);
+ assert.ok(f.commands.slice(audit+1).some(x=>x.includes("SELECT min(next_due)")));
+ assert.ok(f.commands.filter(x=>x.includes("pg_advisory_xact_lock")).length>=2);
+});
