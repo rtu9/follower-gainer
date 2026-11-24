@@ -1,5 +1,5 @@
 import type { Post, PublisherAdapter } from "../types.ts";
-import { UpstreamError } from "../http-client.ts";
+import { UpstreamError, discardUpstreamBody } from "../http-client.ts";
 
 export function createLinkedInAdapter(
   config: {
@@ -15,10 +15,11 @@ export function createLinkedInAdapter(
     async publish(post: Post) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), config.requestTimeoutMs);
+      let response: Response | undefined;
       try {
         // LinkedIn text posts return the new URN in X-RestLi-Id, often with
         // an empty body. Do not use requestJson() which discards headers.
-        const response = await fetchImpl(config.apiBaseUrl.replace(/\/$/, "") + "/rest/posts", {
+        response = await fetchImpl(config.apiBaseUrl.replace(/\/$/, "") + "/rest/posts", {
           method: "POST",
           redirect: "error",
           headers: {
@@ -64,6 +65,7 @@ export function createLinkedInAdapter(
           retriable: false,
         });
       } finally {
+        if (response) discardUpstreamBody(response);
         clearTimeout(timer);
       }
     },
