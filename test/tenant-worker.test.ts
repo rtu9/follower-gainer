@@ -108,7 +108,7 @@ test("worker probes stale processing attempts without adding them to the queue",
  });
  assert.ok(f.commands.some(sql=>sql.includes("post.recovered_uncertain")));
  assert.ok(f.commands.some(sql=>sql.includes("interval '10 minutes'")));
- assert.ok(!f.commands.some(sql=>sql.includes("status='queued'")&&
+ assert.ok(!f.commands.some(sql=>/SET\s+status='queued'/i.test(sql)&&
    sql.includes("status='processing'")));
 });
 

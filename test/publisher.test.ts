@@ -46,6 +46,23 @@ test("worker publishes a queued job", async () => {
   }
 });
 
+test("a lost local receipt leaves accepted publishing for reconciliation", async (t) => {
+  const store = new PublishStore(":memory:");
+  t.after(() => store.close());
+  const { job } = store.enqueue("receipt-write-failure", post(), 1000);
+  store.markPublished = () => { throw new Error("local receipt write failed"); };
+  const worker = new PublisherWorker({
+    store,
+    adapters: new Map([["x", { publish: async () => ({ platform: "x", platformPostId: "42" }) }]]),
+    maxAttempts: 3,
+    retryBaseDelayMs: 100,
+    logger: silentLogger
+  });
+  await assert.rejects(worker.processOne(job.scheduledAtMs), /local receipt write failed/);
+  assert.equal(store.getById(job.id)?.status, "processing");
+  assert.equal(store.claimNext(Date.now()), null);
+});
+
 test("retriable upstream failures are queued again", async () => {
   const store = new PublishStore(":memory:");
   try {

@@ -51,9 +51,6 @@ export function validatePost(input: unknown, now = Date.now()): Post {
   if (text.length > 10000) throw new ValidationError("text is too long");
 
   const media = normalizeMedia(raw.media);
-  if (text.trim().length === 0 && media.length === 0) {
-    throw new ValidationError("A post needs text or media");
-  }
 
   let scheduledAt = null;
   if (raw.scheduledAt !== undefined && raw.scheduledAt !== null) {
@@ -69,7 +66,7 @@ export function validatePost(input: unknown, now = Date.now()): Post {
   }
 
   if (platform === "x") {
-    if (text.length === 0) throw new ValidationError("X posts require text");
+    if (text.trim().length === 0) throw new ValidationError("X posts require text");
     if (text.length > 280) {
       throw new ValidationError("X text posts are limited to 280 characters in this service");
     }

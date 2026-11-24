@@ -78,7 +78,7 @@ test("tenant pause is audited, locks claims and requires owner/admin",async()=>{
  assert.equal(changed.publishingPaused,true);
  assert.ok(f.commands.some(x=>x.sql.includes("pg_advisory_xact_lock")));
  assert.ok(f.commands.some(x=>x.sql.includes("fg_tenant_settings")));
- assert.ok(f.commands.some(x=>x.sql.includes("publishing.paused")));
+ assert.ok(f.commands.some(x=>x.args?.includes("publishing.paused")));
  await assert.rejects(setTenantPause(f.pool,{...owner,role:"viewer"},true),
    /tenant_role_forbidden/);
 });
