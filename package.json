@@ -15,7 +15,8 @@
     "validate": "npm run check && npm run typecheck && npm test",
     "tenant:provision": "node --experimental-strip-types scripts/provision-tenant.ts",
     "tenant:member": "node --experimental-strip-types scripts/manage-member.ts",
-    "syndication:tick": "node --experimental-strip-types scripts/syndication-tick.ts"
+    "syndication:tick": "node --experimental-strip-types scripts/syndication-tick.ts",
+    "test:syndication:postgres": "node --experimental-strip-types scripts/test-syndication-postgres.ts"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
