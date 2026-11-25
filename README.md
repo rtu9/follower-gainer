@@ -171,3 +171,7 @@ See [SECURITY.md](SECURITY.md) for credential and data-handling guidance.
 ## TypeScript migration status
 
 All first-party runtime modules, test modules, and repository validation scripts were converted from JavaScript to TypeScript on the dedicated migration branch. Node.js 24 executes erasable TypeScript directly, while `tsc` verifies strict types separately. The existing SQLite publishing semantics, per-request idempotency, fail-closed live configuration and reconciliation behavior are intentionally preserved. This migration is distinct from the unmerged Azure/Next.js feature branch and makes no claims about Azure deployment or provider acceptance. **Do not treat the migration as validated until strict typecheck, automated tests and a production-shaped container smoke have actually run and passed.**
+
+## Separate no-AI syndication branch
+
+See [the no-AI syndication implementation and acceptance gates](docs/NO-AI-SYNDICATION.md).

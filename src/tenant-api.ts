@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
+import { getSyndicationRule, setSyndicationRule, type SyndicationRule } from "./syndication-service.ts";
+import type { SyndicationPolicy } from "./syndication.ts";
 import { validatePost, ValidationError } from "./post.ts";
 import {
   beginSocialOAuth,completeSocialOAuth,type OAuthConfiguration,
@@ -15,7 +17,8 @@ const MAX_BYTES=16384;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 type Config={pool:TenantPool;authOrigin:string;publicOrigin:string;
   fetchImpl?:typeof fetch;
-  oauth?:{settings:OAuthConfiguration;tokenKey:string};};
+  oauth?:{settings:OAuthConfiguration;tokenKey:string};
+  syndication?:{policies:readonly SyndicationPolicy[];digest:string};};
 function fail(res:ServerResponse,status:number,code:string){
   return json(res,status,{error:code});
 }
@@ -91,7 +94,8 @@ function pathId(url:string,kind:"posts"|"accounts",action:"reconcile"|"disconnec
   return new RegExp("^/v1/me/"+kind+"/([0-9a-f-]{36})/"+action+"$","i").exec(url)?.[1]??null;
 }
 function workspace(principal:TenantPrincipal,accounts:Awaited<ReturnType<typeof listTenantAccounts>>,
-  jobs:Awaited<ReturnType<typeof listTenantJobs>>,paused:boolean):string {
+  jobs:Awaited<ReturnType<typeof listTenantJobs>>,paused:boolean,
+  syndication?:{policies:readonly SyndicationPolicy[];digest:string;rule:SyndicationRule|null}):string {
   const options=accounts.filter(a=>a.enabled).map(a=>
     `<option value="${esc(a.id)}">${esc(a.platform)} – ${esc(a.displayLabel)}</option>`).join("");
   const rows=jobs.map(j=>`<tr><td>${esc(j.id)}</td><td>${esc(j.status)}</td>
@@ -137,6 +141,19 @@ function workspace(principal:TenantPrincipal,accounts:Awaited<ReturnType<typeof 
       Never paste access tokens into this interface.</p>
       ${principal.role==="owner"||principal.role==="admin"?connectActions:""}
     </section>
+    ${syndication?`<section><h2>Automatic no-AI syndication</h2>
+      <p>Status: ${syndication.rule?.enabled?"Enabled":"Disabled or needs new approval"}</p>
+      <p>Approved source origins: ${syndication.policies.map(p=>esc(p.linkOrigin)+(p.imageOrigin?" (approved image origin: "+esc(p.imageOrigin)+")":"")).join(", ")||"None"}.</p>
+      <p>Queues attributed links for eligible accounts; Instagram requires authorized images. Existing publishing limits and pause apply. Disabling stops new automatic admission, not already queued work.</p>
+      ${principal.role==="owner"||principal.role==="admin"?`<form action="/workspace/syndication" method="post">
+        <input type="hidden" name="policyDigest" value="${esc(syndication.digest)}">
+        <label>Interval in minutes <input type="number" min="15" max="1440" name="intervalMinutes" value="${syndication.rule?.intervalMinutes??60}" required></label>
+        <label>New posts per eligible account per cycle <input type="number" min="1" max="3" name="maxPerAccount" value="${syndication.rule?.maxPerAccount??1}" required></label>
+        <label><input type="checkbox" name="confirmed" value="yes"> I authorize automatic posting from these approved sources</label>
+        <button name="enabled" value="true" ${syndication.policies.length?"":"disabled"}>Enable or update</button>
+        <button name="enabled" value="false">Disable</button>
+      </form>`:""}
+    </section>`:""}
     <section><h2>Queue reviewed content</h2>
     <p>Every post is account-scoped, durable, and requires review before queueing.</p>
     ${principal.role!=="viewer"?
@@ -242,6 +259,25 @@ export function createTenantRouter(config:Config) {
         await reconcileTenantJob(config.pool,principal,data.jobId,data.platformPostId);
         redirect(res);return true;
       }
+      if(req.method==="GET"&&path==="/v1/me/syndication"){
+        if(!config.syndication)throw Error("syndication_not_configured");
+        json(res,200,{rule:await getSyndicationRule(config.pool,principal,config.syndication.digest),
+          policies:config.syndication.policies,policyDigest:config.syndication.digest});
+        return true;
+      }
+      if(req.method==="POST"&&(path==="/v1/me/syndication"||path==="/workspace/syndication")){
+        if(!config.syndication)throw Error("syndication_not_configured");
+        const data=await body(req);
+        const enabled=data.enabled===true||data.enabled==="true"?true:data.enabled===false||data.enabled==="false"?false:null;
+        if(enabled===null)throw Error("invalid_syndication_rule");
+        if(enabled&&(!config.syndication.policies.length||data.policyDigest!==config.syndication.digest||
+          (data.confirmed!==true&&data.confirmed!=="yes")))throw Error("syndication_approval_required");
+        const result=await setSyndicationRule(config.pool,principal,{
+          enabled,intervalMinutes:Number(data.intervalMinutes),maxPerAccount:Number(data.maxPerAccount)
+        },config.syndication.digest);
+        if(path==="/workspace/syndication")redirect(res);else json(res,200,result);
+        return true;
+      }
       if(req.method==="GET"&&path==="/v1/me/settings"){
         json(res,200,await getTenantPause(config.pool,principal));
         return true;
@@ -276,7 +312,8 @@ export function createTenantRouter(config:Config) {
           listTenantJobs(config.pool,principal),
           getTenantPause(config.pool,principal),
         ]);
-        html(res,200,workspace(principal,accounts,jobs,settings.publishingPaused));
+        const syndication=config.syndication?{...config.syndication,rule:await getSyndicationRule(config.pool,principal,config.syndication.digest)}:undefined;
+        html(res,200,workspace(principal,accounts,jobs,settings.publishingPaused,syndication));
         return true;
       }
       if(req.method==="POST"&&
@@ -329,7 +366,7 @@ export function createTenantRouter(config:Config) {
         tenant_role_forbidden:403,invalid_tenant_queue_request:422,
         invalid_account_id:422,account_unavailable_or_not_connected:409,
         schedule_in_past:422,tenant_idempotency_conflict:409,
-        invalid_pause_value:422,
+        invalid_pause_value:422,invalid_syndication_rule:422,syndication_approval_required:409,syndication_not_configured:503,
         invalid_reconciliation_receipt:422,
         manual_provider_confirmation_required:422,
         body_too_large:413,invalid_body:400,invalid_content_type:415,

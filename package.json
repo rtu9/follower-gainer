@@ -14,7 +14,8 @@
     "test": "node --experimental-strip-types --test --test-reporter=spec test/*.test.ts",
     "validate": "npm run check && npm run typecheck && npm test",
     "tenant:provision": "node --experimental-strip-types scripts/provision-tenant.ts",
-    "tenant:member": "node --experimental-strip-types scripts/manage-member.ts"
+    "tenant:member": "node --experimental-strip-types scripts/manage-member.ts",
+    "syndication:tick": "node --experimental-strip-types scripts/syndication-tick.ts"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
