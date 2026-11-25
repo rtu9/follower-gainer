@@ -104,15 +104,30 @@ export function normalizeTrends(source: TrendSource, data: unknown): Trend[] {
 }
 export function selectTrends(trends: Trend[], opts: { ageHours?: number; minEngagement?: number; now?: number } = {}): Trend[] {
   const { ageHours = 168, minEngagement = 0, now = Date.now() } = opts;
+  const compareText = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+  // Normalize the host without lowercasing case-sensitive paths or queries.
+  // Rank before deduplication so source arrival order cannot hide a top post.
+  const ranked = trends.flatMap(trend => {
+    const key = absoluteHttps(trend.url);
+    const published = Date.parse(trend.publishedAt);
+    const age = now - published;
+    if (!key || !Number.isFinite(age) || age < 0 || age > ageHours * 3_600_000 ||
+        !Number.isFinite(trend.engagement) || trend.engagement < 0 || trend.engagement < minEngagement)
+      return [];
+    return [{ trend, key, published }];
+  }).sort((a, b) => b.trend.engagement - a.trend.engagement || b.published - a.published ||
+    compareText(a.trend.sourceId, b.trend.sourceId) || compareText(a.trend.id, b.trend.id) ||
+    compareText(a.key, b.key) || compareText(a.trend.title, b.trend.title) ||
+    compareText(a.trend.region, b.trend.region) || compareText(a.trend.imageUrl ?? "", b.trend.imageUrl ?? ""));
   const seen = new Set<string>();
-  return trends.filter(t => {
-    const age = now - Date.parse(t.publishedAt);
-    const key = t.url.toLowerCase().replace(/\/$/, "");
-    if (age < 0 || age > ageHours * 3_600_000 || t.engagement < minEngagement || seen.has(key))
-      return false;
-    seen.add(key); return true;
-  }).sort((a,b) => b.engagement - a.engagement ||
-    Date.parse(b.publishedAt) - Date.parse(a.publishedAt)).slice(0,50);
+  const selected: Trend[] = [];
+  for (const { trend, key } of ranked) {
+    if (seen.has(key)) continue;
+    seen.add(key);
+    selected.push(trend);
+    if (selected.length === 50) break;
+  }
+  return selected;
 }
 async function fetchBounded(url: string, timeoutMs: number, fetchImpl: typeof fetch) {
   const controller = new AbortController();
