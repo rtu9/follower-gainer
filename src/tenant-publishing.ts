@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Post, Platform } from "./types.ts";
+import { refreshTenantScheduleHint } from "./scheduler-due.ts";
 
 export interface Queryable {
   query(text: string, params?: unknown[]): Promise<{ rows: any[]; rowCount?: number | null }>;
@@ -214,6 +215,10 @@ export async function disconnectTenantAccount(
   requireRole(principal,["owner","admin"]);
   if(!UUID.test(id)) throw Error("invalid_account_id");
   return tenantTransaction(pool,principal,async c => {
+    await c.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+      ["fg-schedule:"+principal.tenantId],
+    );
     // Preserve ledger history, but cryptographically erase the stored grant
     // after disabling the account. Previously queued posts are cancelled.
     const updated=await c.query(
@@ -235,6 +240,7 @@ export async function disconnectTenantAccount(
        VALUES(current_setting('app.tenant_id')::uuid,$1,'social.disconnected',$2)`,
       [principal.authUserId,id],
     );
+    await refreshTenantScheduleHint(c);
     return true;
   });
 }
@@ -283,13 +289,7 @@ export async function enqueueTenantPost(
       if(stored.payload_hash!==hash)throw Error("tenant_idempotency_conflict");
     }
     if(created){
-      await c.query(
-        `INSERT INTO fg_tenant_schedule_hints(tenant_id,next_due)
-         VALUES(current_setting('app.tenant_id')::uuid,$1::timestamptz)
-         ON CONFLICT(tenant_id) DO UPDATE
-           SET next_due=least(fg_tenant_schedule_hints.next_due,EXCLUDED.next_due)`,
-        [post.scheduledAt??new Date().toISOString()],
-      );
+      await refreshTenantScheduleHint(c);
       await c.query(
         `INSERT INTO fg_tenant_audit(tenant_id,actor_user_id,action,target_id)
          VALUES(current_setting('app.tenant_id')::uuid,$1,'post.queued',$2)`,
@@ -378,6 +378,7 @@ export async function setTenantPause(
     VALUES(current_setting('app.tenant_id')::uuid,$1,$2)`,
    [principal.authUserId,paused?"publishing.paused":"publishing.resumed"],
   );
+  await refreshTenantScheduleHint(c);
   return {publishingPaused:paused};
  });
 }

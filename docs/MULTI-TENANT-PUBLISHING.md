@@ -108,10 +108,7 @@ legacy tables or migrate existing operator data without a verified cutover.
 
 Migration `004_tenant_pause.sql` adds a tenant-wide publishing pause.
 Owner/admin may change it through `POST /v1/me/settings/pause` or the
-`/workspace` form. `fg_due_tenants` filters paused work, and worker
-claims recheck `fg_tenant_settings` under the same per-tenant advisory
-lock used by the setting update. Already submitted remote work cannot be
-undone. Queued jobs and encrypted provider accounts remain intact.
+`/workspace` form. Apply `005_paused_recovery.sql` after 001–004 in a reviewed offline upgrade before running the updated API/worker. The due hint excludes queued work while paused, but includes all processing recovery deadlines. Discovery reads only bounded non-RLS hints, and the worker rechecks pause under the same per-tenant advisory transaction lock used by pause/resume, enqueue, disconnect and acknowledgments. Idle existing hints use `infinity`, not additional API DELETE grants. Already submitted remote work cannot be undone. Queued jobs and encrypted provider accounts remain intact; the migration repairs derived hints for provisioned tenants without changing job states. Real PostgreSQL/RLS migration and concurrent-worker validation remain required.
 
 ## Crash recovery
 

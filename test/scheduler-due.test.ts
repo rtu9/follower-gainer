@@ -27,11 +27,11 @@ test("schedule includes timeout of a processing job, not only queued work", asyn
   assert.deepEqual(calls[1]!.params, [nextDue]);
 });
 
-test("no queued or processing work removes stale tenant hint", async () => {
+test("no eligible work makes an existing hint idle without new DELETE grants", async () => {
   const {db, calls} = fake(null);
   await refreshTenantScheduleHint(db);
   assert.equal(calls.length, 2);
-  assert.match(calls[1]!.sql, /DELETE FROM fg_tenant_schedule_hints/);
+  assert.match(calls[1]!.sql, /UPDATE fg_tenant_schedule_hints SET next_due='infinity'::timestamptz/);
 });
 
 test("safe scheduler helper uses only SQL inside the supplied RLS transaction", async () => {

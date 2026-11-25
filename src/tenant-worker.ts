@@ -39,7 +39,6 @@ export async function claimTenantJob(
       `SELECT publishing_paused FROM fg_tenant_settings
        WHERE tenant_id=current_setting('app.tenant_id')::uuid`,
     );
-    if(settings.rows[0]?.publishing_paused===true)return null;
     // A process can crash after a remote provider accepted a write but
     // before database ACK. Never replay a stale processing attempt:
     // make it visible for explicit owner reconciliation instead.
@@ -51,13 +50,19 @@ export async function claimTenantJob(
            updated_at=now()
          WHERE tenant_id=current_setting('app.tenant_id')::uuid
            AND status='processing'
-           AND updated_at < now()-interval '10 minutes'
+           AND updated_at <= now()-interval '10 minutes'
          RETURNING id
        )
        INSERT INTO fg_tenant_audit(tenant_id,actor_user_id,action,target_id)
        SELECT current_setting('app.tenant_id')::uuid,NULL,
          'post.recovered_uncertain',id FROM stale`,
     );
+    // Recovery is maintenance, not a publish claim. Pause must not hide
+    // uncertain writes, but must still prevent new claims and quota use.
+    if(settings.rows[0]?.publishing_paused===true){
+      await refreshTenantScheduleHint(c);
+      return null;
+    }
     // Ineligible due jobs are terminal, never sent and never endlessly
     // retried after a token expires or the owner revokes account access.
     await c.query(

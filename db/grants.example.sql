@@ -1,5 +1,5 @@
 -- Explicit PostgreSQL grants for Follower Gainer (operator-reviewed).
--- Apply with an authorized DBA after migrations 001-003. Substitute existing,
+-- Apply with an authorized DBA after migrations 001-005. Substitute existing,
 -- separately managed role names through psql -v (never create passwords here).
 -- Example: psql -v api_role=fg_api -v worker_role=fg_worker
 --   -v provisioning_role=fg_provision -f db/grants.example.sql

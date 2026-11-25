@@ -13,6 +13,8 @@ export interface TenantScheduleClient {
  * tenant discoverable. All callers hold the same per-tenant advisory lock as
  * enqueue, claim, and acknowledgment, in the same RLS transaction.
  *
+ * While paused, only recovery deadlines contribute to the hint. Idle hints
+ * use infinity so API callers do not need a new DELETE privilege.
  * Never requeue processing work here: when the deadline arrives, the worker
  * marks the attempt uncertain for an authorized operator to reconcile.
  */
@@ -25,6 +27,11 @@ export async function refreshTenantScheduleHint(
        FROM fg_tenant_jobs
        WHERE tenant_id=current_setting('app.tenant_id')::uuid
          AND status='queued'
+         AND NOT EXISTS (
+           SELECT 1 FROM fg_tenant_settings s
+           WHERE s.tenant_id=current_setting('app.tenant_id')::uuid
+             AND s.publishing_paused=true
+         )
        UNION ALL
        SELECT updated_at + interval '10 minutes' AS next_due
        FROM fg_tenant_jobs
@@ -42,7 +49,7 @@ export async function refreshTenantScheduleHint(
     );
   } else {
     await client.query(
-      `DELETE FROM fg_tenant_schedule_hints
+      `UPDATE fg_tenant_schedule_hints SET next_due='infinity'::timestamptz
        WHERE tenant_id=current_setting('app.tenant_id')::uuid`,
     );
   }
