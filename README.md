@@ -165,3 +165,9 @@ See [SECURITY.md](SECURITY.md) for credential and data-handling guidance.
 ## TypeScript migration status
 
 All first-party runtime modules, test modules, and repository validation scripts were converted from JavaScript to TypeScript on the dedicated migration branch. Node.js 24 executes erasable TypeScript directly, while `tsc` verifies strict types separately. The existing SQLite publishing semantics, per-request idempotency, fail-closed live configuration and reconciliation behavior are intentionally preserved. This migration is distinct from the unmerged Azure/Next.js feature branch and makes no claims about Azure deployment or provider acceptance. **Do not treat the migration as validated until strict typecheck, automated tests and a production-shaped container smoke have actually run and passed.**
+
+### 2026-12-04 engineering continuation
+
+The SQLite enqueue operation now resolves simultaneous uses of an idempotency key through its unique constraint; eight concurrent connections returned one job in the local test suite. `npm run validate` passed (41 tests) on Node 24.22.3. This is a local SQLite result, not proof of a distributed PostgreSQL or deployed serverless implementation.
+
+The requested product remains incomplete: Better Auth and tenant isolation, durable PostgreSQL, onboarding and user-facing configuration, serverless execution and scheduling, quotas, pause/resume, Terraform, and real provider acceptance remain to be implemented or verified. Preserve ambiguous publication outcomes for reconciliation. Before deployment, review existing infrastructure and state and validate approved provider permissions with isolated accounts; do not infer follower growth from publishing.

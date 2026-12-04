@@ -81,24 +81,16 @@ export class PublishStore {
 
   enqueue(idempotencyKey: string, post: Post, now = Date.now()): { job: Job; created: boolean } {
     const hash = payloadHash(post);
-    const existing = this.db
-      .prepare("SELECT * FROM publish_jobs WHERE idempotency_key = ?")
-      .get(idempotencyKey) as DatabaseRow | undefined;
-
-    if (existing) {
-      if (existing.payload_hash !== hash) throw new IdempotencyConflictError();
-      return { job: mapRow(existing)!, created: false };
-    }
-
     const id = randomUUID();
     const requestedAt = post.scheduledAt === null ? now : Date.parse(post.scheduledAt);
     const scheduledAt = Math.max(requestedAt, now);
 
-    this.db.prepare(`
+    const inserted = this.db.prepare(`
       INSERT INTO publish_jobs (
         id, idempotency_key, payload_hash, payload_json, status,
         scheduled_at, next_attempt_at, attempt_count, created_at, updated_at
       ) VALUES (?, ?, ?, ?, 'queued', ?, ?, 0, ?, ?)
+      ON CONFLICT(idempotency_key) DO NOTHING
     `).run(
       id,
       idempotencyKey,
@@ -110,7 +102,13 @@ export class PublishStore {
       now
     );
 
-    return { job: this.getById(id)!, created: true };
+    if (Number(inserted.changes) === 1) return { job: this.getById(id)!, created: true };
+
+    const existing = this.db
+      .prepare("SELECT * FROM publish_jobs WHERE idempotency_key = ?")
+      .get(idempotencyKey) as DatabaseRow;
+    if (existing.payload_hash !== hash) throw new IdempotencyConflictError();
+    return { job: mapRow(existing)!, created: false };
   }
 
   getById(id: string): Job | null {
