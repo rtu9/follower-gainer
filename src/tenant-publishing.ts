@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Post, Platform } from "./types.ts";
 import { refreshTenantScheduleHint } from "./scheduler-due.ts";
+import { discardUpstreamBody, readBoundedText } from "./http-client.ts";
 
 export interface Queryable {
   query(text: string, params?: unknown[]): Promise<{ rows: any[]; rowCount?: number | null }>;
@@ -98,15 +99,13 @@ export async function verifyBetterAuth(
       headers:{ cookie, accept:"application/json" },
     });
   } catch {return null;}
-  if (!response.ok || !(response.headers.get("content-type") || "").includes("application/json"))
+  if (!response.ok || !response.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+    discardUpstreamBody(response);
     return null;
+  }
   let raw: unknown;
   try {
-    const size = response.headers.get("content-length");
-    if (size && Number(size)>8192) return null;
-    const txt=await response.text();
-    if (txt.length>8192) return null;
-    raw=JSON.parse(txt);
+    raw=JSON.parse(await readBoundedText(response, 8192));
   } catch {return null;}
   if (!raw || typeof raw !== "object") return null;
   const r=raw as Record<string,unknown>;

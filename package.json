@@ -18,11 +18,13 @@
     "syndication:tick": "node --experimental-strip-types scripts/syndication-tick.ts",
     "test:syndication:postgres": "node --experimental-strip-types scripts/test-syndication-postgres.ts",
     "build:timer": "tsc -p tsconfig.timer.json",
-    "package:timer": "npm run build:timer && node --experimental-strip-types scripts/package-timer.ts"
+    "package:timer": "npm run build:timer && node --experimental-strip-types scripts/package-timer.ts",
+    "test:workspace:postgres": "node --experimental-strip-types scripts/test-syndication-postgres.ts --workspace"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
     "@types/pg": "8.15.5",
+    "playwright": "1.65.1",
     "typescript": "^5.9.3"
   },
   "dependencies": {

@@ -1,5 +1,5 @@
 import { app } from "@azure/functions";
-import { runTenantPublishingTick } from "./tenant-tick.ts";
+import { runScheduledSyndication, runTenantPublishingTick } from "./tenant-tick.ts";
 import { tenantAzureHttp } from "./tenant-http.ts";
 
 app.timer("tenantPublishingTick", {
@@ -12,6 +12,19 @@ app.timer("tenantPublishingTick", {
     } catch {
       // Report a failed execution without including provider or database errors.
       throw new Error("tenant_publishing_tick_failed");
+    }
+  },
+});
+
+app.timer("tenantSyndicationTick", {
+  schedule: "%TENANT_TIMER_SCHEDULE%",
+  useMonitor: true,
+  runOnStartup: false,
+  handler: async (_timer, context) => {
+    try {
+      context.log("tenant_syndication_tick", await runScheduledSyndication());
+    } catch {
+      throw new Error("tenant_syndication_tick_failed");
     }
   },
 });

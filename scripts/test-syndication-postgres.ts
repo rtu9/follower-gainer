@@ -43,8 +43,10 @@ async function main(){
   const address=docker(["port",name,"5432/tcp"]);
   if(!/^127\.0\.0\.1:\d+$/.test(address))throw Error("unsafe_test_database_binding");
   const url=(role:string,secret:string)=>"postgresql://"+role+":"+secret+"@"+address+"/"+database;
-  execFileSync(process.execPath,["--experimental-strip-types","--test","test/syndication-postgres.test.ts"],{
-    env:{PATH:process.env.PATH,APP_ENV:"test",FG_SYNDICATION_TEST_ADMIN_URL:url("postgres",password),
+  const workspace = process.argv.includes("--workspace");
+  execFileSync(process.execPath,["--experimental-strip-types","--test",
+    workspace ? "test/workspace-postgres.test.ts" : "test/syndication-postgres.test.ts"],{
+    env:{PATH:process.env.PATH,APP_ENV:"test",FG_WORKSPACE_BROWSER_TEST:String(workspace),FG_SYNDICATION_TEST_ADMIN_URL:url("postgres",password),
       FG_SYNDICATION_TEST_API_URL:url("fg_test_api",apiPassword),FG_SYNDICATION_TEST_RUNNER_URL:url("fg_test_syndication",runnerPassword)},
     timeout:120000,stdio:"inherit",
   });

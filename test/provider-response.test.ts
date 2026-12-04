@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { Job } from "../src/types.ts";
 import { requestJson } from "../src/http-client.ts";
 import { createLinkedInAdapter } from "../src/platforms/linkedin.ts";
+import { verifyBetterAuth, type TenantPool } from "../src/tenant-publishing.ts";
 
 const bytes = (value: string) => new TextEncoder().encode(value);
 function upstream(chunks: Uint8Array[], status = 200, headers: Record<string, string> = {}) {
@@ -20,6 +21,24 @@ function upstream(chunks: Uint8Array[], status = 200, headers: Record<string, st
   return { response: new Response(body, { status, headers }), reads: () => reads, cancelled: () => cancelled };
 }
 const request = (response: Response, retrySafe = false) => requestJson("https://example.test", { method: "POST" }, { timeoutMs: 1000, retrySafe, fetchImpl: async () => response });
+
+test("Better Auth responses over the session budget are discarded before tenant lookups", async () => {
+  const unusedPool: TenantPool = {
+    async query() { throw new Error("unexpected tenant lookup"); },
+    async connect() { throw new Error("unexpected database access"); },
+  };
+  const r = upstream([bytes("é".repeat(4097)), bytes("unused")], 200, {
+    "content-type": "application/json",
+  });
+  assert.equal(await verifyBetterAuth(
+    { headers: { cookie: "session=fixture" } },
+    "https://identity.example.test",
+    unusedPool,
+    async () => r.response,
+  ), null);
+  assert.equal(r.reads(), 1);
+  assert.equal(r.cancelled(), true);
+});
 
 test("oversized chunked success is cancelled without reading the rest or retrying a write", async () => {
   const r = upstream([bytes('"' + 'é'.repeat(524288)), bytes('"')]);

@@ -52,7 +52,7 @@ function html(res:TenantResponse,status:number,body:string) {
   res.writeHead(status,{
     "content-type":"text/html; charset=utf-8",
     "cache-control":"no-store","x-content-type-options":"nosniff",
-    "referrer-policy":"no-referrer","x-frame-options":"DENY",
+    "referrer-policy":"same-origin","x-frame-options":"DENY",
     "content-security-policy":"default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; style-src 'unsafe-inline'",
   });
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -64,7 +64,8 @@ function html(res:TenantResponse,status:number,body:string) {
     label{display:block;margin:12px 0;font-weight:600}
     input,textarea,select{font:inherit;padding:9px;max-width:100%;box-sizing:border-box}
     textarea{width:min(650px,100%);min-height:100px}
-    button{padding:10px 15px;background:#172554;color:white;border:0;border-radius:6px}
+    button{min-height:44px;padding:10px 15px;background:#172554;color:white;border:0;border-radius:6px}
+    .activity-table{overflow-x:auto;max-width:100%}
     table{border-collapse:collapse;width:100%;font-size:14px}
     td,th{padding:9px;text-align:left;border-bottom:1px solid #ddd;word-break:break-word}
     .muted{color:#4b5563}</style></head><body><main>
@@ -169,7 +170,8 @@ function workspace(principal:TenantPrincipal,accounts:Awaited<ReturnType<typeof 
     ${principal.role!=="viewer"?
       `<form action="/workspace/queue" method="post">
         <input type="hidden" name="requestKey" value="${randomUUID()}">
-        <label>Account <select name="accountId" required>${options}</select></label>
+        <label for="publish-account">Account</label>
+        <select id="publish-account" name="accountId" required>${options}</select>
         <label>Message <textarea name="text" maxlength="3000" required></textarea></label>
         <label>Optional scheduled time (ISO 8601)
           <input name="scheduledAt" placeholder="2026-12-01T10:00:00Z"></label>
@@ -179,8 +181,10 @@ function workspace(principal:TenantPrincipal,accounts:Awaited<ReturnType<typeof 
     </section><section><h2>Real activity</h2>
     <p class="muted">The ledger records actual jobs and provider receipts,
       not fabricated follower-growth metrics.</p>
-    <table><thead><tr><th>Job</th><th>State</th><th>Platform</th><th>Text</th><th>Remote receipt</th><th>Issue</th></tr>
-    </thead><tbody>${rows||'<tr><td colspan="6">No jobs</td></tr>'}</tbody></table>
+    <div class="activity-table" role="region" aria-label="Publishing jobs" tabindex="0">
+      <table><thead><tr><th>Job</th><th>State</th><th>Platform</th><th>Text</th><th>Remote receipt</th><th>Issue</th></tr>
+      </thead><tbody>${rows||'<tr><td colspan="6">No jobs</td></tr>'}</tbody></table>
+    </div>
     ${principal.role==="owner"||principal.role==="admin"?reconcileActions:""}
     </section>`;
 }

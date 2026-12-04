@@ -17,14 +17,14 @@ export function discardUpstreamBody(response: Response): void {
     void response.body.cancel().catch(() => {});
 }
 
-async function readBoundedText(response: Response): Promise<string> {
+export async function readBoundedText(response: Response, maxBytes = MAX_RESPONSE_BYTES): Promise<string> {
   const body = response.body;
   if (!body) return "";
   const reader = body.getReader();
   let complete = false;
   try {
     const length = response.headers.get("content-length");
-    if (length !== null && (!/^\d+$/.test(length) || Number(length) > MAX_RESPONSE_BYTES))
+    if (length !== null && (!/^\d+$/.test(length) || Number(length) > maxBytes))
       throw new Error("upstream_response_too_large");
     const decoder = new TextDecoder();
     let size = 0;
@@ -36,7 +36,7 @@ async function readBoundedText(response: Response): Promise<string> {
         return text + decoder.decode();
       }
       size += value.byteLength;
-      if (size > MAX_RESPONSE_BYTES) throw new Error("upstream_response_too_large");
+      if (size > maxBytes) throw new Error("upstream_response_too_large");
       text += decoder.decode(value, { stream: true });
     }
   } finally {

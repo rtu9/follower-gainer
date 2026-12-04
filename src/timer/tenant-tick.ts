@@ -2,6 +2,28 @@ import pg from "pg";
 import { loadConfig } from "../config.ts";
 import { postgresOptions } from "../postgres-options.ts";
 import { processTenantPublishing } from "../tenant-worker.ts";
+import { runSyndicationTick } from "../syndication-service.ts";
+import { parseSyndicationPolicies } from "../syndication.ts";
+import { parseTrendSources } from "../trends.ts";
+
+export async function runScheduledSyndication(env: NodeJS.ProcessEnv = process.env) {
+  if (env.SYNDICATION_ENABLED === "false") return { status: "disabled" } as const;
+  if (
+    env.SYNDICATION_ENABLED !== "true" ||
+    env.TENANT_PUBLISHING_ONLY !== "true" ||
+    env.APP_ENV !== "production" ||
+    !env.SYNDICATION_DATABASE_URL
+  ) throw new Error("syndication_timer_requires_explicit_configuration");
+  const sources = parseTrendSources(env.TREND_SOURCES_JSON);
+  const policies = parseSyndicationPolicies(env.SYNDICATION_POLICIES_JSON, sources);
+  if (!policies.length) throw new Error("syndication_timer_requires_approved_sources");
+  const pool = new pg.Pool({ ...postgresOptions(env.SYNDICATION_DATABASE_URL, true), max: 1 });
+  try {
+    return { status: "processed", ...await runSyndicationTick(pool, sources, policies) } as const;
+  } finally {
+    await pool.end();
+  }
+}
 
 /** Run one bounded tenant-publishing pass without starting a web server. */
 export async function runTenantPublishingTick(env: NodeJS.ProcessEnv = process.env) {

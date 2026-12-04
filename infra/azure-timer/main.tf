@@ -56,6 +56,7 @@ resource "azurerm_linux_function_app" "timer" {
     PUBLISH_MODE              = "live"
     TENANT_PUBLISHING_ONLY    = "true"
     TENANT_PUBLISHING_ENABLED = "false"
+    SYNDICATION_ENABLED       = "false"
     TENANT_TIMER_SCHEDULE     = var.schedule
   }
 
