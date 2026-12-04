@@ -175,3 +175,8 @@ All first-party runtime modules, test modules, and repository validation scripts
 ## Separate no-AI syndication branch
 
 See [the no-AI syndication implementation and acceptance gates](docs/NO-AI-SYNDICATION.md).
+### 2026-12-04 engineering continuation
+
+The SQLite enqueue operation now resolves simultaneous uses of an idempotency key through its unique constraint; eight concurrent connections returned one job in the local test suite. `npm run validate` passed (41 tests) on Node 24.22.3. This is a local SQLite result, not proof of a distributed PostgreSQL or deployed serverless implementation.
+
+The requested product remains incomplete: Better Auth and tenant isolation, durable PostgreSQL, onboarding and user-facing configuration, serverless execution and scheduling, quotas, pause/resume, Terraform, and real provider acceptance remain to be implemented or verified. Preserve ambiguous publication outcomes for reconciliation. Before deployment, review existing infrastructure and state and validate approved provider permissions with isolated accounts; do not infer follower growth from publishing.

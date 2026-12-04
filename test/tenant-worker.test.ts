@@ -10,16 +10,19 @@ function fake(){
  const key=randomBytes(32).toString("base64");
  const crypt=encryptAccountToken("test-account-token",key);
  const commands:string[]=[];
+ const commandParameters:unknown[][]=[];
  let claimed=false;
  const pool={
-  async query(sql:string){
+  async query(sql:string, params:unknown[]=[]){
     commands.push(sql);
+    commandParameters.push(params);
     if(sql.includes("fg_due_tenants"))return {rows:[{tenant_id:tenantId}]};
     return {rows:[]};
   },
   async connect(){return {
-    async query(sql:string){
+    async query(sql:string, params:unknown[]=[]){
       commands.push(sql);
+      commandParameters.push(params);
       if(sql.includes("UPDATE fg_tenant_jobs j")){
         if(claimed)return {rows:[]};
         claimed=true;
@@ -39,10 +42,10 @@ function fake(){
         return {rows:[{next_due:null}]};
       if(sql.includes("UPDATE fg_tenant_jobs SET"))return {rows:[{id:jobId}]};
       return {rows:[]};
-    },release(){commands.push("RELEASE");},
+    },release(){commands.push("RELEASE");commandParameters.push([]);},
   };}
  };
- return {pool,key,commands};
+ return {pool,key,commands,commandParameters};
 }
 const cfg={
  requestTimeoutMs:2000,
@@ -131,7 +134,9 @@ test("successful provider acknowledgement refreshes the next due time",async()=>
  await processTenantPublishing(f.pool,f.key,cfg,{
    deliver:async()=>({platformPostId:"remote-confirmed-12"}),
  });
- const audit=f.commands.findIndex(x=>x.includes("post.accepted"));
+ const audit=f.commands.findIndex((sql,index)=>
+   sql.includes("INSERT INTO fg_tenant_audit")&&f.commandParameters[index]?.[0]==="post.accepted",
+ );
  assert.ok(audit>=0);
  assert.ok(f.commands.slice(audit+1).some(x=>x.includes("SELECT min(next_due)")));
  assert.ok(f.commands.filter(x=>x.includes("pg_advisory_xact_lock")).length>=2);

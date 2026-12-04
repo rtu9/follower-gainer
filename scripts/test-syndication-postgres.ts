@@ -23,12 +23,12 @@ async function main(){
   docker(["version","--format","{{.Server.Version}}"]);
   // Only this isolated container is created or destroyed; no existing service is touched.
   execFileSync("docker",["run","--rm","--detach","--name",name,
-    "--env","POSTGRES_PASSWORD","--env","POSTGRES_DB","--publish","127.0.0.1::5432","postgres:16"],
+    "--env","POSTGRES_PASSWORD","--env","POSTGRES_DB","--publish","127.0.0.1::5432","postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d"],
     {env:{...process.env,POSTGRES_PASSWORD:password,POSTGRES_DB:database},timeout:120000,stdio:"pipe"});
   started=true;
   let ready=false;
   for(let i=0;i<60;i++){
-    try{docker(["exec",name,"pg_isready","-U","postgres","-d",database]);ready=true;break;}catch{}
+    try{docker(["exec",name,"pg_isready","-h","127.0.0.1","-U","postgres","-d",database]);ready=true;break;}catch{}
     await sleep(1000);
   }
   if(!ready)throw Error("postgres_test_startup_timeout");
@@ -49,8 +49,12 @@ async function main(){
     timeout:120000,stdio:"inherit",
   });
 }
-try{await main();}catch{
-  console.error("Disposable PostgreSQL validation failed; inspect the prerequisite or test failure.");
+try{await main();}catch(error){
+  let diagnostic=String(error instanceof Error?error.message:error);
+  for(const secret of [password,apiPassword,runnerPassword]){
+    diagnostic=diagnostic.replaceAll(secret,"[redacted]");
+  }
+  console.error("Disposable PostgreSQL validation failed:",diagnostic);
   process.exitCode=1;
 }finally{
   if(started){try{docker(["stop",name]);}catch{console.error("Could not stop owned test container "+name);process.exitCode=1;}}

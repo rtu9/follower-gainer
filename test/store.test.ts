@@ -1,6 +1,10 @@
 import type { Post } from "../src/types.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Worker } from "node:worker_threads";
 import { IdempotencyConflictError, PublishStore } from "../src/store.ts";
 
 function samplePost(text = "hello"): Post {
@@ -11,6 +15,49 @@ function samplePost(text = "hello"): Post {
     scheduledAt: "2026-09-30T00:00:00.000Z"
   };
 }
+
+test("concurrent connections converge on one idempotent job", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "publish-race-"));
+  const filename = join(directory, "jobs.sqlite");
+  const initial = new PublishStore(filename);
+  initial.close();
+  const gate = new Int32Array(new SharedArrayBuffer(4));
+  const source = `
+    const { parentPort, workerData } = require('node:worker_threads');
+    (async () => {
+      const { PublishStore } = await import(workerData.module);
+      const store = new PublishStore(workerData.filename);
+      parentPort.postMessage({ ready: true });
+      Atomics.wait(new Int32Array(workerData.gate), 0, 0);
+      const result = store.enqueue('same-key', workerData.post, 1000);
+      store.close();
+      parentPort.postMessage({ result });
+    })().catch(error => { throw error; });`;
+  const workers = Array.from({ length: 8 }, () => new Worker(source, {
+    eval: true,
+    workerData: { filename, gate: gate.buffer, post: samplePost(), module: new URL("../src/store.ts", import.meta.url).href }
+  }));
+  try {
+    const results = workers.map(worker => new Promise<{ created: boolean; job: { id: string } }>((resolve, reject) => {
+      worker.on("message", message => {
+        if (message.ready) {
+          (worker as Worker & { ready?: boolean }).ready = true;
+          if (workers.every(w => (w as Worker & { ready?: boolean }).ready)) {
+            Atomics.store(gate, 0, 1);
+            Atomics.notify(gate, 0);
+          }
+        } else resolve(message.result);
+      });
+      worker.on("error", reject);
+    }));
+    const values = await Promise.all(results);
+    assert.equal(values.filter(value => value.created).length, 1);
+    assert.equal(new Set(values.map(value => value.job.id)).size, 1);
+  } finally {
+    await Promise.all(workers.map(worker => worker.terminate()));
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 test("same idempotency key and payload returns the same job", () => {
   const store = new PublishStore(":memory:");
