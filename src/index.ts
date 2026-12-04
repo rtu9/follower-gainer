@@ -51,6 +51,7 @@ if (config.tenantOnly && !tenantPool)
 const tenantRoute = tenantPool
   ? createTenantRouter({ pool: tenantPool, authOrigin: tenantAuthOrigin!,
       publicOrigin: publicOrigin!,
+      signInPath: process.env.BETTER_AUTH_SIGN_IN_PATH || undefined,
       syndication:{policies:syndicationPolicies,digest:syndicationDigest},
       ...(process.env.ACCOUNT_ENCRYPTION_KEY ? {
         oauth: { tokenKey: process.env.ACCOUNT_ENCRYPTION_KEY,

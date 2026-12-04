@@ -34,6 +34,13 @@ test("new members can inspect their workspace, schedule, pause and resume at des
 
     let handle: ReturnType<typeof createTenantRouter>;
     const server = createServer(async (req, res) => {
+      if (req.url === "/sign-in") {
+        res.writeHead(303, {
+          location: "/workspace",
+          "set-cookie": "session=fixture-a; HttpOnly; SameSite=Lax; Path=/",
+        }).end();
+        return;
+      }
       if (!await handle(req, res)) res.writeHead(404).end();
     });
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -43,6 +50,7 @@ test("new members can inspect their workspace, schedule, pause and resume at des
     const origin = "http://127.0.0.1:" + address.port;
     handle = createTenantRouter({
       pool: api, publicOrigin: origin, authOrigin: "https://identity.example.test",
+      signInPath: "/sign-in",
       fetchImpl: async (input, init) => {
         assert.equal(String(input), "https://identity.example.test/api/auth/get-session");
         const cookie = new Headers(init?.headers).get("cookie");
@@ -61,8 +69,8 @@ test("new members can inspect their workspace, schedule, pause and resume at des
     const page = await desktop.newPage();
     page.setDefaultTimeout(5000);
     assert.equal((await page.goto(origin + "/workspace"))?.status(), 401);
-    await desktop.addCookies([{ name: "session", value: first.authUserId, url: origin }]);
-    await page.reload();
+    await page.getByRole("link", { name: "Sign in to your workspace" }).click();
+    await page.getByText("No connected accounts", { exact: true }).waitFor();
     assert.equal(await page.getByText("No connected accounts", { exact: true }).count(), 1);
     assert.equal(await page.getByRole("button", { name: "Queue post" }).isDisabled(), true);
 

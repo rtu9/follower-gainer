@@ -26,6 +26,7 @@ export type TenantResponse = {
 const MAX_BYTES=16384;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 type Config={pool:TenantPool;authOrigin:string;publicOrigin:string;
+  signInPath?:string;
   fetchImpl?:typeof fetch;
   oauth?:{settings:OAuthConfiguration;tokenKey:string};
   syndication?:{policies:readonly SyndicationPolicy[];digest:string};};
@@ -205,6 +206,10 @@ export function createTenantRouter(config:Config) {
       origin.search || origin.hash ||
       (process.env.APP_ENV==="production"&&origin.protocol!=="https:"))
     throw Error("invalid_public_origin");
+  const signInPath = config.signInPath;
+  if (signInPath !== undefined &&
+      (!/^\/[a-zA-Z0-9][a-zA-Z0-9/_-]*$/.test(signInPath) || signInPath.startsWith("/workspace")))
+    throw Error("invalid_workspace_sign_in_path");
   return async function handleTenantRoute(
     req:TenantRequest,res:TenantResponse,
   ):Promise<boolean>{
@@ -219,7 +224,8 @@ export function createTenantRouter(config:Config) {
         config.fetchImpl);
       if(!principal){
         if(path==="/workspace"&&req.method==="GET")
-          html(res,401,"<section><p>Sign in with your authorized Better Auth organization before using this workspace.</p></section>");
+          html(res,401,`<section><p>Sign in with your authorized Better Auth organization before using this workspace.</p>
+            ${signInPath ? `<a href="${esc(signInPath)}">Sign in to your workspace</a>` : ""}</section>`);
         else fail(res,401,"authenticated_session_required");
         return true;
       }

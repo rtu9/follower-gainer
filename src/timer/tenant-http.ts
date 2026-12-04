@@ -62,6 +62,7 @@ export async function tenantAzureHttp(request: HttpRequest): Promise<HttpRespons
       try {
         activeRouter = createTenantRouter({
           pool, authOrigin: BETTER_AUTH_SERVER_ORIGIN, publicOrigin: PUBLIC_ORIGIN,
+          signInPath: env.BETTER_AUTH_SIGN_IN_PATH || undefined,
           syndication: { policies, digest: syndicationPolicyDigest(sources, policies) },
           ...(ACCOUNT_ENCRYPTION_KEY ? {
             oauth: {
