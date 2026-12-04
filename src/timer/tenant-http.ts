@@ -1,6 +1,6 @@
 import type { HttpRequest, HttpResponseInit } from "@azure/functions";
 import pg from "pg";
-import { postgresOptions } from "../postgres-options.ts";
+import { tenantPostgresOptions } from "../postgres-options.ts";
 import { createTenantRouter, type TenantRequest, type TenantResponse } from "../tenant-api.ts";
 import { parseTrendSources } from "../trends.ts";
 import { parseSyndicationPolicies, syndicationPolicyDigest } from "../syndication.ts";
@@ -58,7 +58,7 @@ export async function tenantAzureHttp(request: HttpRequest): Promise<HttpRespons
         throw new Error("tenant_http_unconfigured");
       const sources = parseTrendSources(env.TREND_SOURCES_JSON);
       const policies = parseSyndicationPolicies(env.SYNDICATION_POLICIES_JSON, sources);
-      const pool = new pg.Pool(postgresOptions(DATABASE_URL, true));
+      const pool = new pg.Pool(tenantPostgresOptions(DATABASE_URL));
       try {
         activeRouter = createTenantRouter({
           pool, authOrigin: BETTER_AUTH_SERVER_ORIGIN, publicOrigin: PUBLIC_ORIGIN,

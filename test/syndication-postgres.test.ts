@@ -3,10 +3,13 @@ import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 import pg from "pg";
 import { postgresOptions } from "../src/pg-store.ts";
+import { assertTenantDatabaseRole } from "../src/postgres-options.ts";
 import { setSyndicationRule, getSyndicationRule, admitDueSyndication } from "../src/syndication-service.ts";
 import { parseSyndicationPolicies, syndicationPolicyDigest } from "../src/syndication.ts";
 import { storeProviderAuthorizedAccount, setTenantPause, tenantTransaction, type TenantPrincipal } from "../src/tenant-publishing.ts";
 import type { Trend } from "../src/trends.ts";
+import { loadConfig } from "../src/config.ts";
+import { processTenantPublishing } from "../src/tenant-worker.ts";
 
 const adminUrl=process.env.FG_SYNDICATION_TEST_ADMIN_URL;
 const apiUrl=process.env.FG_SYNDICATION_TEST_API_URL;
@@ -23,7 +26,10 @@ test("real PostgreSQL: separate roles, atomic fanout, duplicate prevention, paus
   const admin=new pg.Pool(postgresOptions(testUrl(adminUrl,"postgres")));
   const api=new pg.Pool(postgresOptions(testUrl(apiUrl,"fg_test_api")));
   const runner=new pg.Pool(postgresOptions(testUrl(runnerUrl,"fg_test_syndication")));
+  const worker=new pg.Pool(postgresOptions(testUrl(process.env.FG_SYNDICATION_TEST_WORKER_URL,"fg_test_worker")));
   try {
+    await assert.rejects(assertTenantDatabaseRole(admin), /unsafe_tenant_database_role/);
+    await Promise.all([api, runner, worker].map(pool => assertTenantDatabaseRole(pool)));
     const a:TenantPrincipal={tenantId:randomUUID(),authUserId:"test-owner-a",role:"owner"};
     const b:TenantPrincipal={tenantId:randomUUID(),authUserId:"test-owner-b",role:"owner"};
     const key=randomBytes(32).toString("base64");
@@ -85,5 +91,29 @@ test("real PostgreSQL: separate roles, atomic fanout, duplicate prevention, paus
     assert.equal(await admitDueSyndication(runner,b.tenantId,[trend],policies,digest),2);
     await setSyndicationRule(api,a,{...rule,enabled:false},digest);
     assert.equal(await admitDueSyndication(runner,a.tenantId,[trend],policies,digest),0);
-  } finally {await Promise.all([admin.end(),api.end(),runner.end()]);}
+
+    const workerConfig = loadConfig({ APP_ENV: "test", PUBLISH_MODE: "dry-run", TENANT_PUBLISHING_ONLY: "true" });
+    let calls = 0;
+    const cycle = () => processTenantPublishing(worker, key, workerConfig, {
+      deliver: async claim => {
+        assert.equal(claim.tenantId, b.tenantId);
+        if (++calls === 1) return { platformPostId: "accepted_fixture" };
+        throw new Error("fixture disconnected after dispatch");
+      },
+    });
+    assert.deepEqual(await cycle(), { processed: 1, accepted: 1, uncertain: 0 });
+    assert.deepEqual(await cycle(), { processed: 1, accepted: 0, uncertain: 1 });
+    assert.deepEqual(await cycle(), { processed: 0, accepted: 0, uncertain: 0 });
+    assert.equal(calls, 2);
+    const history = await admin.query(
+      "SELECT status,result_json,error_code FROM fg_tenant_jobs WHERE tenant_id=$1 ORDER BY status",
+      [b.tenantId],
+    );
+    assert.equal(history.rows[0]?.error_code, "remote_publish_uncertain_or_failed");
+    assert.equal(history.rows[1]?.result_json?.platformPostId, "accepted_fixture");
+    const quota = await admin.query(
+      "SELECT count(*)::int AS count FROM fg_daily_send_quotas WHERE tenant_id=$1", [b.tenantId],
+    );
+    assert.equal(quota.rows[0]?.count, 2);
+  } finally {await Promise.all([admin.end(),api.end(),runner.end(),worker.end()]);}
 });

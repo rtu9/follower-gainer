@@ -1,6 +1,6 @@
 import pg from "pg";
 import { loadConfig } from "../config.ts";
-import { postgresOptions } from "../postgres-options.ts";
+import { tenantPostgresOptions } from "../postgres-options.ts";
 import { processTenantPublishing } from "../tenant-worker.ts";
 import { runSyndicationTick } from "../syndication-service.ts";
 import { parseSyndicationPolicies } from "../syndication.ts";
@@ -17,7 +17,7 @@ export async function runScheduledSyndication(env: NodeJS.ProcessEnv = process.e
   const sources = parseTrendSources(env.TREND_SOURCES_JSON);
   const policies = parseSyndicationPolicies(env.SYNDICATION_POLICIES_JSON, sources);
   if (!policies.length) throw new Error("syndication_timer_requires_approved_sources");
-  const pool = new pg.Pool({ ...postgresOptions(env.SYNDICATION_DATABASE_URL, true), max: 1 });
+  const pool = new pg.Pool(tenantPostgresOptions(env.SYNDICATION_DATABASE_URL, 1));
   try {
     return { status: "processed", ...await runSyndicationTick(pool, sources, policies) } as const;
   } finally {
@@ -39,11 +39,11 @@ export async function runTenantPublishingTick(env: NodeJS.ProcessEnv = process.e
   if (!workerUrl || !key || Buffer.from(key, "base64").length !== 32)
     throw new Error("tenant_timer_worker_credentials_required");
   const maxTenants = Number(env.TENANT_TIMER_MAX_TENANTS);
-  if (!Number.isInteger(maxTenants) || maxTenants < 1 || maxTenants > 100)
+  if (!Number.isInteger(maxTenants) || maxTenants < 1 || maxTenants > 20)
     throw new Error("tenant_timer_max_tenants_invalid");
 
   const config = loadConfig({ ...env, DATABASE_URL: workerUrl });
-  const pool = new pg.Pool({ ...postgresOptions(workerUrl, true), max: 1 });
+  const pool = new pg.Pool(tenantPostgresOptions(workerUrl, 1));
   try {
     const result = await processTenantPublishing(pool, key, config, { maxTenants });
     return { status: "processed", ...result } as const;
