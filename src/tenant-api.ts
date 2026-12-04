@@ -1,4 +1,4 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
+import type { IncomingHttpHeaders } from "node:http";
 import { randomUUID } from "node:crypto";
 import { getSyndicationRule, setSyndicationRule, type SyndicationRule } from "./syndication-service.ts";
 import type { SyndicationPolicy } from "./syndication.ts";
@@ -13,16 +13,26 @@ import {
   type TenantPool,type TenantPrincipal,
 } from "./tenant-publishing.ts";
 
+export type TenantRequest = AsyncIterable<Uint8Array | string> & {
+  headers: IncomingHttpHeaders;
+  method?: string;
+  url?: string;
+};
+export type TenantResponse = {
+  writeHead(status: number, headers: Record<string, string | number>): void;
+  end(body?: string): void;
+};
+
 const MAX_BYTES=16384;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 type Config={pool:TenantPool;authOrigin:string;publicOrigin:string;
   fetchImpl?:typeof fetch;
   oauth?:{settings:OAuthConfiguration;tokenKey:string};
   syndication?:{policies:readonly SyndicationPolicy[];digest:string};};
-function fail(res:ServerResponse,status:number,code:string){
+function fail(res:TenantResponse,status:number,code:string){
   return json(res,status,{error:code});
 }
-function json(res:ServerResponse,status:number,data:unknown) {
+function json(res:TenantResponse,status:number,data:unknown) {
   const payload=JSON.stringify(data);
   res.writeHead(status,{
     "content-type":"application/json; charset=utf-8",
@@ -38,7 +48,7 @@ const HTML_ESCAPE:Record<string,string>={
 function esc(value:unknown):string{
   return String(value??"").replace(/[&<>"']/g,ch=>HTML_ESCAPE[ch]??ch);
 }
-function html(res:ServerResponse,status:number,body:string) {
+function html(res:TenantResponse,status:number,body:string) {
   res.writeHead(status,{
     "content-type":"text/html; charset=utf-8",
     "cache-control":"no-store","x-content-type-options":"nosniff",
@@ -60,7 +70,7 @@ function html(res:ServerResponse,status:number,body:string) {
     .muted{color:#4b5563}</style></head><body><main>
     <h1>Follower Gainer</h1>${body}</main></body></html>`);
 }
-async function body(req:IncomingMessage):Promise<Record<string,unknown>>{
+async function body(req:TenantRequest):Promise<Record<string,unknown>>{
   let size=0;const parts:Buffer[]=[];
   for await (const chunk of req) {
     const b=Buffer.from(chunk);size+=b.length;
@@ -83,10 +93,10 @@ async function body(req:IncomingMessage):Promise<Record<string,unknown>>{
   }
   throw Error("invalid_content_type");
 }
-function isMutation(req:IncomingMessage):boolean{
+function isMutation(req:TenantRequest):boolean{
   return !["GET","HEAD","OPTIONS"].includes(req.method||"");
 }
-function goodOrigin(req:IncomingMessage,allowed:string):boolean{
+function goodOrigin(req:TenantRequest,allowed:string):boolean{
   const origin=req.headers.origin;
   return typeof origin==="string"&&origin===allowed;
 }
@@ -174,7 +184,7 @@ function workspace(principal:TenantPrincipal,accounts:Awaited<ReturnType<typeof 
     ${principal.role==="owner"||principal.role==="admin"?reconcileActions:""}
     </section>`;
 }
-function redirect(res:ServerResponse){
+function redirect(res:TenantResponse){
   res.writeHead(303,{"location":"/workspace","cache-control":"no-store"});
   res.end();
 }
@@ -192,7 +202,7 @@ export function createTenantRouter(config:Config) {
       (process.env.APP_ENV==="production"&&origin.protocol!=="https:"))
     throw Error("invalid_public_origin");
   return async function handleTenantRoute(
-    req:IncomingMessage,res:ServerResponse,
+    req:TenantRequest,res:TenantResponse,
   ):Promise<boolean>{
     const path=new URL(req.url||"/","http://localhost").pathname;
     if(!path.startsWith("/v1/me")&&!path.startsWith("/workspace")&&

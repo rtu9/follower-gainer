@@ -1,3 +1,5 @@
+import { postgresOptions } from "./postgres-options.ts";
+export { postgresOptions } from "./postgres-options.ts";
 import pg, { type PoolClient } from "pg";
 import { createHash, randomUUID } from "node:crypto";
 import { IdempotencyConflictError, ReconciliationConflictError } from "./store.ts";
@@ -18,20 +20,6 @@ function rowToJob(r: Row | undefined): Job | null {
       typeof r.result_json==="string" ? JSON.parse(r.result_json) as PublishResult:r.result_json : null,
     lastError:r.last_error,createdAtMs:Number(r.created_at),updatedAtMs:Number(r.updated_at)
   };
-}
-export function postgresOptions(raw: string,production=process.env.APP_ENV==="production") {
-  let url: URL;
-  try { url=new URL(raw); } catch { throw Error("invalid_postgres_url"); }
-  if (!["postgres:","postgresql:"].includes(url.protocol) ||
-      !url.hostname || !url.username || !url.password || url.pathname==="/")
-    throw Error("invalid_postgres_url");
-  const local=["localhost","127.0.0.1","[::1]"].includes(url.hostname.toLowerCase());
-  if (production && local) throw Error("production_postgres_must_be_remote");
-  // Never inherit sslmode=no-verify from an untrusted DSN.
-  url.searchParams.delete("sslmode");
-  return { connectionString:url.toString(),ssl:local?false:{rejectUnauthorized:true},
-    max:10,connectionTimeoutMillis:5000,idleTimeoutMillis:30000,
-    statement_timeout:15000,application_name:"follower-gainer" };
 }
 /**
  * Shared transactional job ledger. PostgreSQL's unique idempotency constraint,

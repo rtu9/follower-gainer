@@ -16,14 +16,18 @@
     "tenant:provision": "node --experimental-strip-types scripts/provision-tenant.ts",
     "tenant:member": "node --experimental-strip-types scripts/manage-member.ts",
     "syndication:tick": "node --experimental-strip-types scripts/syndication-tick.ts",
-    "test:syndication:postgres": "node --experimental-strip-types scripts/test-syndication-postgres.ts"
+    "test:syndication:postgres": "node --experimental-strip-types scripts/test-syndication-postgres.ts",
+    "build:timer": "tsc -p tsconfig.timer.json",
+    "package:timer": "npm run build:timer && node --experimental-strip-types scripts/package-timer.ts"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
-    "typescript": "^5.9.3",
-    "@types/pg": "8.15.5"
+    "@types/pg": "8.15.5",
+    "typescript": "^5.9.3"
   },
   "dependencies": {
+    "@azure/functions": "4.17.1",
     "pg": "8.23.1"
-  }
+  },
+  "main": "dist/timer-build/timer/azure.js"
 }
