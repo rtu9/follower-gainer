@@ -141,3 +141,7 @@ The unauthenticated workspace now links to the configured same-origin sign-in pa
 Azure Functions Core Tools 4.17.0 with Node 22 loaded the generated Consumption package. Both timers fired on the isolated test schedule using Floci storage and returned disabled, and the workspace returned 503 without its required services. This verifies the packaged trigger registration and safe disabled state. It uses no live provider or deployed Azure resources.
 
 The runtime PostgreSQL URL now rejects query overrides of the host, login, TLS and session policy, while remote connections enforce verified TLS. Validation, package generation and the runtime audit passed. The dedicated PostgreSQL suites passed with separate roles, backup/restore and desktop/mobile workspace onboarding, scheduling and pause/resume. Verify the exact managed database roles, configured identity ingress, deployed timer schedule and authorized provider callbacks before enabling publishing.
+
+### 2026-12-05 credential-free journey retest
+
+The existing publishing and workspace suites passed again with a disposable PostgreSQL instance. The suites ran in separate fixture datasets. They exercised the real restricted database roles, a controlled publishing adapter, ambiguous-write isolation, and desktop/mobile onboarding, scheduling, pause and resume through an isolated identity fixture. The candidate remains on Azure Functions and approved social credentials and deployed trigger evidence remain the live gates.
